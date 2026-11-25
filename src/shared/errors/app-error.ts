@@ -51,6 +51,13 @@ export class ConflictError extends AppError {
   }
 }
 
+/** The user's plan does not allow the action (e.g. the free ten-person cap). */
+export class PlanLimitError extends AppError {
+  constructor(message = 'Plan limit reached', context?: Record<string, unknown>) {
+    super(message, { code: 'PLAN_LIMIT', context });
+  }
+}
+
 export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }

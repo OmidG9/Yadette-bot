@@ -1,3 +1,23 @@
+import type { DueTarget } from '../birthdays/birthday.calc.js';
+import type { Language } from '../../shared/i18n/index.js';
+
+/** The person fields a delivery needs to render itself. */
+export interface DeliveryPerson {
+  id: string;
+  name: string;
+  birthMonth: number;
+  birthDay: number;
+  birthYear: number | null;
+  notes: string | null;
+  interests: { id: string; title: string }[];
+  /**
+   * Present on delivery queries so a retry can be closed instead of delivered
+   * after the person was soft-deleted. Optional because the public reminder
+   * views never need it.
+   */
+  deletedAt?: Date | null;
+}
+
 export interface ReminderRecord {
   id: string;
   userId: string;
@@ -9,15 +29,14 @@ export interface ReminderRecord {
 }
 
 export interface ReminderWithPerson extends ReminderRecord {
-  person: {
-    id: string;
-    name: string;
-    birthMonth: number;
-    birthDay: number;
-    birthYear: number | null;
-    notes: string | null;
-    interests: { id: string; title: string }[];
-  };
+  person: DeliveryPerson;
+}
+
+/** A reminder that is due today, found without one query per user. */
+export interface DueReminderCandidate {
+  reminder: ReminderRecord;
+  user: { id: string; language: Language; timezone: string };
+  person: DeliveryPerson;
 }
 
 /** Delivery state of a notification slot. */
@@ -54,14 +73,36 @@ export interface SnoozeRecord {
 export interface ReminderRepository {
   findForPerson(personId: string, userId: string): Promise<ReminderRecord[]>;
   findEnabledForUser(userId: string): Promise<ReminderWithPerson[]>;
+  /**
+   * The fresh-delivery query.
+   *
+   * Targets are the month/day/offset triples whose reminder fires today for one
+   * timezone. Filtering in SQL means the scheduler does one query per timezone
+   * instead of one per user, which is the difference between a bot that scales
+   * to thousands of users and one that melts the pool on every tick.
+   */
+  findDueCandidates(
+    timezone: string,
+    targets: readonly DueTarget[],
+  ): Promise<DueReminderCandidate[]>;
   setEnabled(
     reminderId: string,
     personId: string,
     userId: string,
     enabled: boolean,
   ): Promise<ReminderRecord | null>;
-  ensureForPerson(userId: string, personId: string, daysBefore: number[]): Promise<ReminderRecord[]>;
+  ensureForPerson(
+    userId: string,
+    personId: string,
+    daysBefore: number[],
+  ): Promise<ReminderRecord[]>;
+  /**
+   * Removes every reminder of a person and every pending delivery that would
+   * still reference them. A soft-deleted person must never receive a retry.
+   */
   deleteForPerson(personId: string): Promise<number>;
+  /** Invalidates delivery history after the birthday itself was edited. */
+  resetDeliveryStateForPerson(personId: string, userId: string): Promise<void>;
 
   /** Notification log: the duplicate-send guard. */
   findLog(
@@ -97,6 +138,22 @@ export interface ReminderRepository {
    * just log a duplicate forever.
    */
   findHandledSlotKeys(userId: string): Promise<Set<string>>;
+  /**
+   * The batched form used by the fresh pass: one query for every candidate user,
+   * bounded to the Jalali years a due slot can belong to.
+   */
+  findHandledSlotKeysForUsers(
+    userIds: readonly string[],
+    years: readonly number[],
+  ): Promise<Map<string, Set<string>>>;
+  /**
+   * Which person/offset pairs are still enabled for the given users.
+   *
+   * A retry re-sends a row that already exists, so it has to re-check that the
+   * user did not disable that reminder (or turn reminders off entirely) while
+   * the delivery was pending.
+   */
+  findEnabledSlotKeysForUsers(userIds: readonly string[]): Promise<Set<string>>;
 
   /** §3.6 — records a successful delivery, closing the slot. */
   markSent(logId: string, sentAt: Date): Promise<void>;
@@ -153,13 +210,13 @@ export interface ReminderRepository {
 export interface DueRetry {
   log: NotificationLogRecord;
   userId: string;
-  person: ReminderWithPerson['person'];
+  person: DeliveryPerson;
 }
 
 /** A snooze waiting for delivery, with everything needed to render it. */
 export interface DueSnooze {
   snooze: SnoozeRecord;
-  person: ReminderWithPerson['person'];
+  person: DeliveryPerson;
 }
 
 /**

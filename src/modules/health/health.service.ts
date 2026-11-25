@@ -6,8 +6,16 @@ export type HealthState = 'ok' | 'degraded' | 'down';
 export interface ProbeResult {
   name: string;
   ok: boolean;
-  /** Shown to the user. Never a stack trace. */
+  /** Safe, human-readable state. Never a driver message or a connection string. */
   detail: string;
+  /**
+   * The raw failure reason, for logs and diagnostics only.
+   *
+   * It is deliberately never rendered into Telegram: a driver error can carry
+   * the database host, port, or credentials, and `/health` is reachable by any
+   * user of the bot.
+   */
+  reason?: string;
   /** Wall-clock cost, useful when a timeout is the failure mode. */
   tookMs: number;
 }
@@ -88,8 +96,9 @@ export class HealthService {
       return {
         name,
         ok: false,
-        // Trimmed: a driver error can carry a whole connection string.
-        detail: reason.slice(0, 120) || 'unknown error',
+        detail: t('health.unreachableShort'),
+        // Trimmed for logs, never for the Telegram message. See `ProbeResult`.
+        reason: reason.slice(0, 200) || 'unknown error',
         tookMs: Date.now() - startedAt,
       };
     }
@@ -105,15 +114,22 @@ export function healthText(report: HealthReport, lang: Language): string {
     // database is gone that it will be fixed "shortly" would be a false promise
     // on the one day a missed birthday actually matters.
     t(
-      report.state === 'ok' ? 'health.ok' : report.state === 'down' ? 'health.down' : 'health.degraded',
+      report.state === 'ok'
+        ? 'health.ok'
+        : report.state === 'down'
+          ? 'health.down'
+          : 'health.degraded',
       lang,
     ),
     '',
   ];
 
   for (const check of report.checks) {
-    const value = check.ok ? check.detail : t('health.unreachable', lang, { value: check.detail });
-    lines.push(t(check.name === 'database' ? 'health.database' : 'health.reminders', lang, { value }));
+    // On failure only the safe label is shown; the raw reason stays in the logs.
+    const value = check.ok ? check.detail : t('health.unreachableShort', lang);
+    lines.push(
+      t(check.name === 'database' ? 'health.database' : 'health.reminders', lang, { value }),
+    );
   }
 
   return lines.join('\n');

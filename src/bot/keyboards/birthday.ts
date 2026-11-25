@@ -67,7 +67,11 @@ export function daysInJalaliMonth(month: number): number {
 /** First year of every page of the year grid. */
 export function birthYearPageStarts(): number[] {
   const starts: number[] = [];
-  for (let start = MIN_BIRTH_YEAR_JALALI; start <= MAX_BIRTH_YEAR_JALALI; start += BIRTH_YEAR_PAGE_SIZE) {
+  for (
+    let start = MIN_BIRTH_YEAR_JALALI;
+    start <= MAX_BIRTH_YEAR_JALALI;
+    start += BIRTH_YEAR_PAGE_SIZE
+  ) {
     starts.push(start);
   }
   return starts;
@@ -101,6 +105,19 @@ export function birthYearPage(pageStart: number): number[] {
   return years;
 }
 
+/** The page whose range starts at or before `year`. */
+function pageStartFor(year: number): number {
+  const starts = birthYearPageStarts();
+  let page = starts[0] ?? MIN_BIRTH_YEAR_JALALI;
+
+  for (const start of starts) {
+    if (start > year) break;
+    page = start;
+  }
+
+  return page;
+}
+
 /**
  * The page the picker opens on.
  *
@@ -108,16 +125,9 @@ export function birthYearPage(pageStart: number): number[] {
  * taps of paging and only an unusually old or young person has to move.
  */
 export function defaultBirthYearPage(todayYear: number): number {
-  const target = Math.min(Math.max(todayYear - 25, MIN_BIRTH_YEAR_JALALI), MAX_BIRTH_YEAR_JALALI);
-  const starts = birthYearPageStarts();
-  let page = starts[0] ?? MIN_BIRTH_YEAR_JALALI;
-
-  for (const start of starts) {
-    if (start > target) break;
-    page = start;
-  }
-
-  return page;
+  return pageStartFor(
+    Math.min(Math.max(todayYear - 25, MIN_BIRTH_YEAR_JALALI), MAX_BIRTH_YEAR_JALALI),
+  );
 }
 
 /**
@@ -175,17 +185,24 @@ export function birthdayYearKeyboard(
   todayYear: number,
   lang: Language = 'fa',
 ): InlineKeyboard {
-  const start = clampBirthYearPage(pageStart);
+  // Nobody is born in the future. A forged page beyond the current year is
+  // clamped to the page that *contains* the current year (the nearest-start
+  // helper would pick the following page when the year sits in the first half
+  // of its page) instead of rendering years whose "age" is negative.
+  const currentPageStart = pageStartFor(todayYear);
+  const start = Math.min(clampBirthYearPage(pageStart), currentPageStart);
 
-  const buttons: KeypadButton[] = birthYearPage(start).map((year) => {
-    const age = todayYear - year;
-    const year_ = toPersianDigits(year);
-    if (age < 0 || age > 120) return { label: year_, data: birthdayYearCallback(year) };
-    return {
-      label: `${year_}\n${toPersianDigits(age)} ${t('picker.ageUnit', lang)}`,
-      data: birthdayYearCallback(year),
-    };
-  });
+  const buttons: KeypadButton[] = birthYearPage(start)
+    .filter((year) => year <= todayYear)
+    .map((year) => {
+      const age = todayYear - year;
+      const year_ = toPersianDigits(year);
+      if (age > 120) return { label: year_, data: birthdayYearCallback(year) };
+      return {
+        label: `${year_}\n${toPersianDigits(age)} ${t('picker.ageUnit', lang)}`,
+        data: birthdayYearCallback(year),
+      };
+    });
 
   const nav = new InlineKeyboard();
 
@@ -195,7 +212,7 @@ export function birthdayYearKeyboard(
 
   nav.text(t('picker.noYear', lang), birthdayNoYearCallback());
 
-  if (start + BIRTH_YEAR_PAGE_SIZE <= MAX_BIRTH_YEAR_JALALI) {
+  if (start + BIRTH_YEAR_PAGE_SIZE <= currentPageStart) {
     nav.text(t('picker.nextPage', lang), birthdayPageCallback(start + BIRTH_YEAR_PAGE_SIZE));
   }
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { t } from '../../shared/i18n/index.js';
 import { cleanName, cleanNotes, parseInterests } from '../../shared/utils/text.js';
-import { formatJalali, parseBirthDate } from '../../shared/utils/date.js';
+import { currentJalaliDate, formatJalali, parseBirthDate } from '../../shared/utils/date.js';
 import { ValidationError } from '../../shared/errors/index.js';
 import type { AppContext } from '../context.js';
 import { editOrSend, sendText } from '../helpers.js';
@@ -129,7 +129,11 @@ export function createEditPersonFlow(services: Services, store: FlowStore): Flow
         const name = cleanName(text);
 
         if (!name) {
-          await editOrSend(ctx, t('addPerson.invalidName', lang), cancelKeyboard(navCallback('menu'), lang));
+          await editOrSend(
+            ctx,
+            t('addPerson.invalidName', lang),
+            cancelKeyboard(navCallback('menu'), lang),
+          );
           return {};
         }
 
@@ -142,9 +146,14 @@ export function createEditPersonFlow(services: Services, store: FlowStore): Flow
         const lang = ctx.state.lang;
         const { personId } = readEditData(state);
         const parsed = parseBirthDate(text);
+        const currentYear = currentJalaliDate(ctx.state.user.timezone).jy;
 
-        if (!parsed.ok) {
-          await editOrSend(ctx, t('addPerson.invalidDate', lang), cancelKeyboard(navCallback('menu'), lang));
+        if (!parsed.ok || (parsed.year !== null && parsed.year > currentYear)) {
+          await editOrSend(
+            ctx,
+            t('addPerson.invalidDate', lang),
+            cancelKeyboard(navCallback('menu'), lang),
+          );
           return {};
         }
 

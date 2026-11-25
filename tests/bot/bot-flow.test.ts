@@ -8,8 +8,16 @@ import { BirthdayService } from '../../src/modules/birthdays/birthday.service.js
 import { ReminderService } from '../../src/modules/reminders/reminder.service.js';
 import { SettingsService } from '../../src/modules/settings/settings.service.js';
 import { HealthService } from '../../src/modules/health/health.service.js';
+import { PlanService } from '../../src/modules/billing/plan.service.js';
+import { PaymentService } from '../../src/modules/billing/payment.service.js';
+import { CalendarExportService } from '../../src/modules/birthdays/calendar-export.service.js';
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
-import { FakeReminderRepository, FakeUserRepository, fakeUser } from '../helpers/fakes.js';
+import {
+  FakeBillingRepository,
+  FakeReminderRepository,
+  FakeUserRepository,
+  fakeUser,
+} from '../helpers/fakes.js';
 import type { FlowState, FlowStore } from '../../src/bot/conversations/flow.store.js';
 import type {
   SettingsRepository,
@@ -17,9 +25,13 @@ import type {
 } from '../../src/modules/settings/settings.repository.js';
 import type { Services } from '../../src/container.js';
 import {
+  calendarExportCallback,
   calendarMonthCallback,
   navCallback,
   parseCallbackData,
+  paymentCreateCallback,
+  planBuyCallback,
+  planViewCallback,
   snoozeAskCallback,
   snoozeDoCallback,
 } from '../../src/bot/callbacks/data.js';
@@ -71,9 +83,10 @@ function telegramFake(): {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = url.split('/').pop() ?? '';
     const body = init?.body;
-    const payload = (
-      typeof body === 'string' && body.length > 0 ? JSON.parse(body) : {}
-    ) as Record<string, unknown>;
+    const payload = (typeof body === 'string' && body.length > 0 ? JSON.parse(body) : {}) as Record<
+      string,
+      unknown
+    >;
     calls.push({ method, payload });
 
     const results: Record<string, unknown> = {
@@ -124,9 +137,7 @@ function telegramFake(): {
     for (let index = calls.length - 1; index >= 0; index -= 1) {
       const call = calls[index];
       if (!call || (call.method !== 'sendMessage' && call.method !== 'editMessageText')) continue;
-      const markup = call.payload.reply_markup as
-        | { inline_keyboard: Button[][] }
-        | undefined;
+      const markup = call.payload.reply_markup as { inline_keyboard: Button[][] } | undefined;
       if (markup?.inline_keyboard) return markup.inline_keyboard.flat();
     }
     return [];
@@ -180,9 +191,21 @@ let updateSeq = 0;
 
 function messageUpdate(text: string): Update {
   updateSeq += 1;
+  const commandLength = text.startsWith('/') ? (text.split(' ')[0] ?? text).length : 0;
   return {
     update_id: updateSeq,
-    message: { message_id: updateSeq, date: 0, chat: CHAT, from: FROM, text },
+    message: {
+      message_id: updateSeq,
+      date: 0,
+      chat: CHAT,
+      from: FROM,
+      text,
+      // Real Telegram marks commands with this entity; grammY's `bot.command`
+      // matches on it, so a synthetic "/start" without it is not a command.
+      ...(commandLength > 0
+        ? { entities: [{ type: 'bot_command' as const, offset: 0, length: commandLength }] }
+        : {}),
+    },
   } as Update;
 }
 
@@ -206,28 +229,40 @@ async function buildBot(): Promise<{
   telegram: ReturnType<typeof telegramFake>;
   people: FakePersonRepository;
   reminders: FakeReminderRepository;
+  billing: FakeBillingRepository;
+  plans: PlanService;
   flowStore: MemoryFlowStore;
 }> {
   const people = new FakePersonRepository();
   const users = new FakeUserRepository([fakeUser()]);
   const reminders = new FakeReminderRepository();
+  const billing = new FakeBillingRepository();
+  const plans = new PlanService(billing);
   const flowStore = new MemoryFlowStore();
 
   const services: Services = {
     users: new UserService(users, 'Asia/Tehran'),
-    persons: new PersonService(people),
+    persons: new PersonService(people, undefined, plans),
     birthdays: new BirthdayService(people, users),
     reminders: new ReminderService(reminders, users),
     settings: new SettingsService(new MemorySettingsRepository()),
     health: new HealthService({ ping: async () => 1 }),
+    plans,
+    payments: new PaymentService(billing, fetch, 'sandbox'),
+    calendar: new CalendarExportService(people, users),
   };
 
   const telegram = telegramFake();
-  const bot = createBot({ token: 'test-token', services, flowStore, client: { fetch: telegram.fetch } });
+  const bot = createBot({
+    token: 'test-token',
+    services,
+    flowStore,
+    client: { fetch: telegram.fetch },
+  });
   // `ctx.me` is read by the nav handlers, so the bot has to know itself first.
   await bot.init();
 
-  return { bot, telegram, people, reminders, flowStore };
+  return { bot, telegram, people, reminders, billing, plans, flowStore };
 }
 
 /** A person whose birthday is today, so they land in the «🔴 امروز» bucket. */
@@ -359,9 +394,9 @@ describe('the calendar pages through months', () => {
 
     await bot.handleUpdate(callbackUpdate(navCallback('calendar')));
 
-    const payloads = telegram.lastButtons().flatMap((button) =>
-      button.callback_data ? [button.callback_data] : [],
-    );
+    const payloads = telegram
+      .lastButtons()
+      .flatMap((button) => (button.callback_data ? [button.callback_data] : []));
     expect(payloads.length).toBeGreaterThan(0);
     expect(payloads).toEqual(
       expect.arrayContaining([calendarMonthCallback(1405, 8), navCallback('menu')]),
@@ -641,6 +676,147 @@ describe('the snooze buttons on a delivered reminder', () => {
     expect(telegram.lastText()).toContain(t('errors.invalidInput', 'fa'));
     expect(telegram.lastButtons()).toEqual([]);
     expect(reminders.snoozeCount()).toBe(0);
+  });
+});
+
+describe('navigating away from an open flow', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * Inline navigation is not a reply-keyboard label, so the flow middleware
+   * cannot detect it. Without clearing here, the next typed message would be
+   * stored as the answer to a question the user navigated away from.
+   */
+  it('drops the conversation when a nav button opens another section', async () => {
+    const { bot, flowStore } = await buildBot();
+
+    await bot.handleUpdate(callbackUpdate(navCallback('add')));
+    expect(flowStore.peek('user1')?.flow).toBe('add-person');
+
+    await bot.handleUpdate(callbackUpdate(navCallback('upcoming')));
+    expect(flowStore.peek('user1')).toBeNull();
+  });
+
+  it('drops the conversation when a command is used', async () => {
+    const { bot, flowStore } = await buildBot();
+
+    await bot.handleUpdate(callbackUpdate(navCallback('add')));
+    await bot.handleUpdate(messageUpdate('/help'));
+
+    expect(flowStore.peek('user1')).toBeNull();
+  });
+});
+
+describe('a birth year that has not happened yet', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('refuses a typed future year and keeps the picker usable', async () => {
+    const { bot, telegram, flowStore } = await buildBot();
+
+    await bot.handleUpdate(callbackUpdate(navCallback('add')));
+    await bot.handleUpdate(messageUpdate('سارا'));
+    await bot.handleUpdate(messageUpdate('۱۸ مهر ۱۵۰۰'));
+
+    expect(telegram.lastText()).toContain(t('addPerson.invalidDate', 'fa'));
+    expect(flowStore.peek('user1')?.step).toBe('birthday');
+    expect(telegram.lastButtons().length).toBeGreaterThan(0);
+  });
+});
+
+describe('subscription flow', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('upgrades to Plus through the sandbox and unlocks unlimited people', async () => {
+    const { bot, telegram, plans, billing } = await buildBot();
+
+    await bot.handleUpdate(callbackUpdate(planViewCallback()));
+    expect(telegram.lastText()).toContain('طرح‌های Yadette');
+
+    await bot.handleUpdate(callbackUpdate(planBuyCallback('plus', 'monthly')));
+    expect(telegram.lastText()).toContain('پرداخت');
+
+    await bot.handleUpdate(
+      callbackUpdate(paymentCreateCallback('plus', 'monthly', 'zarinpal')),
+    );
+    expect(telegram.lastText()).toContain('Sandbox');
+
+    const sandboxButton = telegram
+      .lastButtons()
+      .find((button) => button.callback_data?.startsWith('pay:sandbox:'));
+    expect(sandboxButton?.callback_data).toBeTruthy();
+
+    await bot.handleUpdate(callbackUpdate(sandboxButton!.callback_data!));
+
+    expect(telegram.lastText()).toContain('پرداخت تأیید شد');
+    expect((await plans.getEntitlements('user1')).plan).toBe('plus');
+    expect((await billing.findSubscription('user1'))?.plan).toBe('plus');
+  });
+
+  it('does not open the add-person flow for a free user at ten people', async () => {
+    const { bot, telegram, people, flowStore } = await buildBot();
+
+    for (let index = 0; index < 10; index += 1) {
+      await people.create({
+        userId: 'user1',
+        name: `Person ${index}`,
+        birthMonth: 1,
+        birthDay: 1,
+        birthYear: null,
+      });
+    }
+
+    await bot.handleUpdate(callbackUpdate(navCallback('add')));
+
+    expect(flowStore.peek('user1')).toBeNull();
+    expect(telegram.lastText()).toContain('سقف طرح رایگان');
+  });
+
+  it('paywalls the phone calendar for a free user', async () => {
+    const { bot, telegram } = await buildBot();
+
+    await bot.handleUpdate(callbackUpdate(calendarExportCallback()));
+
+    expect(telegram.lastText()).toContain('مخصوص Plus');
+  });
+
+  it('sends an .ics document to a paid user', async () => {
+    const { bot, telegram, people, billing } = await buildBot();
+    await people.create({
+      userId: 'user1',
+      name: 'مادر',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: 1380,
+    });
+    billing.setSubscription('user1', 'plus', new Date('2027-01-01T00:00:00.000Z'));
+
+    await bot.handleUpdate(callbackUpdate(calendarExportCallback()));
+
+    expect(telegram.calls.some((call) => call.method === 'sendDocument')).toBe(true);
   });
 });
 

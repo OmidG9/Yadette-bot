@@ -1,5 +1,6 @@
 import { prisma } from './database/client.js';
 import { env } from './config/env.js';
+import { featureFlags } from './config/feature-flags.js';
 import { PrismaUserRepository } from './modules/users/user.repository.js';
 import { UserService } from './modules/users/user.service.js';
 import { PrismaPersonRepository } from './modules/people/person.repository.js';
@@ -11,6 +12,10 @@ import { PrismaSettingsRepository } from './modules/settings/settings.repository
 import { SettingsService } from './modules/settings/settings.service.js';
 import { HealthService, type SchedulerProbe } from './modules/health/health.service.js';
 import { PrismaFlowStore } from './bot/conversations/flow.store.js';
+import { PrismaBillingRepository } from './modules/billing/billing.repository.js';
+import { PlanService } from './modules/billing/plan.service.js';
+import { PaymentService } from './modules/billing/payment.service.js';
+import { CalendarExportService } from './modules/birthdays/calendar-export.service.js';
 
 export interface Services {
   users: UserService;
@@ -19,6 +24,9 @@ export interface Services {
   reminders: ReminderService;
   settings: SettingsService;
   health: HealthService;
+  plans: PlanService;
+  payments: PaymentService;
+  calendar: CalendarExportService;
 }
 
 export interface Container {
@@ -37,17 +45,27 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
   const personRepository = new PrismaPersonRepository(prisma);
   const reminderRepository = new PrismaReminderRepository(prisma);
   const settingsRepository = new PrismaSettingsRepository(prisma);
+  const billingRepository = new PrismaBillingRepository(prisma);
+  const planService = new PlanService(billingRepository);
   const flowStore = new PrismaFlowStore(prisma);
 
   const services: Services = {
     users: new UserService(userRepository, env.DEFAULT_TIMEZONE),
-    persons: new PersonService(personRepository),
+    persons: new PersonService(personRepository, reminderRepository, {
+      canAddPerson: (userId, currentCount) =>
+        featureFlags.isEnabled('payments')
+          ? planService.canAddPerson(userId, currentCount)
+          : Promise.resolve(true),
+    }),
     birthdays: new BirthdayService(personRepository, userRepository),
     reminders: new ReminderService(reminderRepository, userRepository),
     settings: new SettingsService(settingsRepository),
     // `SELECT 1` is the cheapest statement that still proves the pool can hand
     // out a connection; `$queryRaw` would need a tagged template.
     health: new HealthService({ ping: () => prisma.$queryRaw`SELECT 1` }, scheduler),
+    plans: planService,
+    payments: new PaymentService(billingRepository),
+    calendar: new CalendarExportService(personRepository, userRepository),
   };
 
   return { services, flowStore };

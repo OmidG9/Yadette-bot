@@ -51,13 +51,20 @@ describe('HealthService.check', () => {
   it('never propagates a probe failure', async () => {
     const report = await new HealthService(brokenDb, running).check();
 
-    expect(report.checks[0]!.detail).toContain('connection refused');
+    expect(report.checks[0]!.ok).toBe(false);
+    // The raw reason stays available for logs, but the user-facing detail is safe.
+    expect(report.checks[0]!.reason).toContain('connection refused');
+    expect(report.checks[0]!.detail).not.toContain('connection refused');
   });
 
   /** A driver error can carry a whole connection string. */
   it('truncates a very long failure reason', async () => {
     const report = await new HealthService(
-      { ping: async () => { throw new Error('x'.repeat(500)); } },
+      {
+        ping: async () => {
+          throw new Error('x'.repeat(500));
+        },
+      },
       running,
     ).check();
 
@@ -66,11 +73,15 @@ describe('HealthService.check', () => {
 
   /** A driver that rejects with a bare value must not produce a confusing report. */
   it('copes with a probe that rejects with a non-error', async () => {
-    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the point of the test
-    const report = await new HealthService({ ping: async () => Promise.reject('just a string') }, running).check();
+    const report = await new HealthService(
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the point of the test
+      { ping: async () => Promise.reject('just a string') },
+      running,
+    ).check();
 
     expect(report.checks[0]!.ok).toBe(false);
-    expect(report.checks[0]!.detail).toBe('just a string');
+    expect(report.checks[0]!.reason).toBe('just a string');
+    expect(report.checks[0]!.detail).not.toContain('just a string');
   });
 
   it('omits the scheduler check when no scheduler was supplied', async () => {
@@ -91,7 +102,11 @@ describe('HealthService.check', () => {
 describe('healthText', () => {
   it('says nothing alarming when everything is fine', () => {
     const text = healthText(
-      { state: 'ok', checks: [{ name: 'database', ok: true, detail: 'متصل', tookMs: 1 }], checkedAt: new Date() },
+      {
+        state: 'ok',
+        checks: [{ name: 'database', ok: true, detail: 'متصل', tookMs: 1 }],
+        checkedAt: new Date(),
+      },
       'fa',
     );
 
@@ -102,11 +117,19 @@ describe('healthText', () => {
   /** Each state needs its own message, or a dead database reads as "almost fine". */
   it('distinguishes degraded from down', async () => {
     const degraded = healthText(
-      { state: 'degraded', checks: [{ name: 'scheduler', ok: false, detail: 'متوقف', tookMs: 0 }], checkedAt: new Date() },
+      {
+        state: 'degraded',
+        checks: [{ name: 'scheduler', ok: false, detail: 'متوقف', tookMs: 0 }],
+        checkedAt: new Date(),
+      },
       'fa',
     );
     const down = healthText(
-      { state: 'down', checks: [{ name: 'database', ok: false, detail: 'connection refused', tookMs: 3 }], checkedAt: new Date() },
+      {
+        state: 'down',
+        checks: [{ name: 'database', ok: false, detail: 'connection refused', tookMs: 3 }],
+        checkedAt: new Date(),
+      },
       'fa',
     );
 
@@ -132,12 +155,31 @@ describe('healthText', () => {
     expect(text).toContain('⏰');
   });
 
-  it('shows the reason a probe failed', () => {
+  /**
+   * `/health` is reachable by any user. A driver error can contain the database
+   * host, port or credentials, so the raw reason must never reach Telegram even
+   * when it is present on the report for the logs.
+   */
+  it('never shows the raw failure reason', () => {
     const text = healthText(
-      { state: 'down', checks: [{ name: 'database', ok: false, detail: 'connection refused', tookMs: 3 }], checkedAt: new Date() },
+      {
+        state: 'down',
+        checks: [
+          {
+            name: 'database',
+            ok: false,
+            detail: 'unreachable',
+            reason: 'postgresql://user:secret@db.internal:5432/yadette',
+            tookMs: 3,
+          },
+        ],
+        checkedAt: new Date(),
+      },
       'fa',
     );
 
-    expect(text).toContain('connection refused');
+    expect(text).not.toContain('secret');
+    expect(text).not.toContain('db.internal');
+    expect(text).toContain('در دسترس نیست');
   });
 });

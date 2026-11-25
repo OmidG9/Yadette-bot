@@ -27,6 +27,11 @@ const RawCallbackSchema = z
     day: jalaliDaySchema.optional(),
     index: presetIndexSchema.optional(),
     timezone: timezoneSchema.optional(),
+    plan: z.enum(['plus', 'family']).optional(),
+    period: z.enum(['monthly', 'yearly']).optional(),
+    method: z.enum(['sandbox', 'zarinpal', 'stars', 'card', 'crypto']).optional(),
+    paymentId: idSchema.optional(),
+    memberId: idSchema.optional(),
   })
   .strict();
 
@@ -77,10 +82,16 @@ const SETTINGS_ACTIONS = [
   'timezone',
   'tz:set',
   'language',
+  'subscription',
+  'calendar',
+  'family',
   'data:ask',
   'data:yes',
   'data:no',
 ] as const;
+
+const PLAN_PERIODS = ['monthly', 'yearly'] as const;
+const PAYMENT_METHODS = ['sandbox', 'zarinpal', 'stars', 'card', 'crypto'] as const;
 
 /**
  * Which list of the dictionary a `qp:*` payload addresses.
@@ -99,7 +110,7 @@ function isOneOf<T extends readonly string[]>(value: string, options: T): boolea
 
 /** `flow:person:*` — the person is a fixed-length id, so it never appears here. */
 function toCandidate(raw: string): Record<string, unknown> {
-  const [head, a, b, c] = raw.split(':');
+  const [head, a, b, c, d] = raw.split(':');
 
   switch (head) {
     case 'nav':
@@ -160,6 +171,30 @@ function toCandidate(raw: string): Record<string, unknown> {
     case 'snz':
       // snz:ask:<deliveryId> | snz:do:<deliveryId>:<days>
       return a === 'do' ? { kind: 'snooze:do', deliveryId: b, days: c } : { kind: 'snooze:ask', deliveryId: b };
+    case 'plan':
+      // plan:buy:<plan>:<period> | plan:view
+      return a === 'buy'
+        ? { kind: 'plan:buy', plan: b, period: c }
+        : { kind: 'plan:view' };
+    case 'pay':
+      // pay:create:<plan>:<period>:<method> | pay:sandbox:<paymentId>
+      // | pay:receipt:<paymentId> | pay:approve:<paymentId> | pay:reject:<paymentId>
+      if (a === 'create') {
+        return { kind: 'pay:create', plan: b, period: c, method: d };
+      }
+      if (a === 'sandbox') return { kind: 'pay:sandbox', paymentId: b };
+      if (a === 'receipt') return { kind: 'pay:receipt', paymentId: b };
+      if (a === 'approve') return { kind: 'pay:approve', paymentId: b };
+      if (a === 'reject') return { kind: 'pay:reject', paymentId: b };
+      return { kind: `pay:${a ?? ''}`, paymentId: b };
+    case 'family':
+      // family:remove:<memberId>
+      return a === 'remove'
+        ? { kind: 'family:remove', memberId: b }
+        : { kind: `family:${a ?? ''}` };
+    case 'calendar':
+      // calendar:export
+      return { kind: 'calendar:export' };
     default:
       return { kind: head ?? '' };
   }
@@ -203,7 +238,21 @@ export function parseCallbackData(raw: string | undefined): CallbackData | null 
     (data.kind === `${SETTINGS_PREFIX}tz:set` && data.timezone !== undefined) ||
     (data.kind === 'cal:month' && data.year !== undefined && data.month !== undefined) ||
     (data.kind === 'snooze:ask' && data.deliveryId !== undefined) ||
-    (data.kind === 'snooze:do' && data.deliveryId !== undefined && data.days !== undefined);
+    (data.kind === 'snooze:do' && data.deliveryId !== undefined && data.days !== undefined) ||
+    (data.kind === 'plan:view') ||
+    (data.kind === 'plan:buy' && data.plan !== undefined && data.period !== undefined) ||
+    (data.kind === 'pay:create' &&
+      data.plan !== undefined &&
+      data.period !== undefined &&
+      data.method !== undefined) ||
+    (data.kind === 'pay:sandbox' && data.paymentId !== undefined) ||
+    (data.kind === 'pay:receipt' && data.paymentId !== undefined) ||
+    (data.kind === 'pay:approve' && data.paymentId !== undefined) ||
+    (data.kind === 'pay:reject' && data.paymentId !== undefined) ||
+    (data.kind === 'family:invite') ||
+    (data.kind === 'family:leave') ||
+    (data.kind === 'family:remove' && data.memberId !== undefined) ||
+    (data.kind === 'calendar:export');
 
   return isKnown ? data : null;
 }
@@ -294,5 +343,45 @@ export const flowNextCallback = (): string => 'flow:person:next';
 export const flowKeepCallback = (): string => 'flow:person:keep';
 
 /** `settings:<section>` — the settings screen sections. */
-export const settingsCallback = (section: 'reminders' | 'timezone' | 'language'): string =>
-  `settings:${section}`;
+export const settingsCallback = (
+  section: 'reminders' | 'timezone' | 'language' | 'subscription' | 'calendar' | 'family',
+): string => `settings:${section}`;
+
+// --- Plans and payments ----------------------------------------------------
+
+export type BuyablePlan = 'plus' | 'family';
+export type BuyablePeriod = 'monthly' | 'yearly';
+export type PayMethod = 'sandbox' | 'zarinpal' | 'stars' | 'card' | 'crypto';
+
+export const planViewCallback = (): string => 'plan:view';
+
+export const planBuyCallback = (plan: BuyablePlan, period: BuyablePeriod): string =>
+  `plan:buy:${plan}:${period}`;
+
+export const paymentCreateCallback = (
+  plan: BuyablePlan,
+  period: BuyablePeriod,
+  method: PayMethod,
+): string => `pay:create:${plan}:${period}:${method}`;
+
+export const paymentSandboxCallback = (paymentId: string): string =>
+  `pay:sandbox:${paymentId}`;
+
+export const paymentReceiptCallback = (paymentId: string): string =>
+  `pay:receipt:${paymentId}`;
+
+export const paymentApproveCallback = (paymentId: string): string =>
+  `pay:approve:${paymentId}`;
+
+export const paymentRejectCallback = (paymentId: string): string =>
+  `pay:reject:${paymentId}`;
+
+export const familyInviteCallback = (): string => 'family:invite';
+export const familyLeaveCallback = (): string => 'family:leave';
+export const familyRemoveCallback = (memberId: string): string => `family:remove:${memberId}`;
+
+export const calendarExportCallback = (): string => 'calendar:export';
+
+/** Kept as runtime lists so tests can assert the builders stay in sync. */
+export const PLAN_PERIOD_VALUES = PLAN_PERIODS;
+export const PAYMENT_METHOD_VALUES = PAYMENT_METHODS;

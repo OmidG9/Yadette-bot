@@ -1,8 +1,10 @@
 import { ALLOWED_REMINDER_DAYS } from '../../shared/constants/index.js';
 import { NotFoundError, ValidationError } from '../../shared/errors/index.js';
 import { t, type Language } from '../../shared/i18n/index.js';
-import { MS_PER_DAY, toPersianDigits } from '../../shared/utils/date.js';
+import { logger } from '../../shared/logger/index.js';
+import { MS_PER_DAY, isValidTimeZone, toPersianDigits } from '../../shared/utils/date.js';
 import {
+  dueTargetsFor,
   occurrenceInJalaliYear,
   resolveDueOccurrence,
   todayFor,
@@ -144,7 +146,17 @@ export class ReminderService {
   }
 
   /**
-   * All notifications that are due right now, evaluated in each user's timezone.
+   * All notifications that are due right now, evaluated per timezone.
+   *
+   * This used to fetch every user, then every reminder of every user, then the
+   * whole notification history of every user: O(users) round-trips on every
+   * tick. At a few thousand users that alone saturates the connection pool
+   * before a single reminder is sent.
+   *
+   * The query is inverted instead: `today + offset` says which month/day/offset
+   * triples can be due in a timezone, so the database returns only the handful
+   * of reminders that actually match. One query per distinct timezone (at most
+   * the eight the settings screen offers), plus one batched handled-slot lookup.
    *
    * Occurrences already recorded in the notification log are excluded here, not
    * in the job: a birthday that is "today" stays due for the whole day, so
@@ -152,26 +164,43 @@ export class ReminderService {
    * reminder forever. Pure business logic: no Telegram, no side effects.
    */
   async findDueNotifications(now: Date = new Date()): Promise<DueNotification[]> {
-    const users = await this.users.findUsersWithRemindersEnabled();
+    const timezones = await this.users.findReminderTimezones();
     const due: DueNotification[] = [];
 
-    for (const user of users) {
-      const today = todayFor(user.timezone, now);
-      const handledSlots = await this.reminders.findHandledSlotKeys(user.id);
+    for (const timezone of timezones) {
+      // A row edited by hand must not take the whole scheduler down.
+      if (!isValidTimeZone(timezone)) {
+        logger.warn(
+          { event: 'reminder.timezone.invalid', timezone },
+          'skipping users with an invalid timezone',
+        );
+        continue;
+      }
 
-      for (const reminder of await this.reminders.findEnabledForUser(user.id)) {
+      const today = todayFor(timezone, now);
+      const targets = dueTargetsFor(today, ALLOWED_REMINDER_DAYS);
+      const candidates = await this.reminders.findDueCandidates(timezone, targets);
+      if (candidates.length === 0) continue;
+
+      const userIds = [...new Set(candidates.map((candidate) => candidate.user.id))];
+      const handledSlots = await this.reminders.findHandledSlotKeysForUsers(userIds, [
+        today.jy,
+        today.jy + 1,
+      ]);
+
+      for (const { reminder, user, person } of candidates) {
         const rule: BirthdayRule = {
-          month: reminder.person.birthMonth,
-          day: reminder.person.birthDay,
-          year: reminder.person.birthYear,
+          month: person.birthMonth,
+          day: person.birthDay,
+          year: person.birthYear,
         };
         const occurrence = resolveDueOccurrence(rule, today, reminder.daysBefore);
         if (!occurrence) continue;
 
         if (
-          handledSlots.has(
-            notificationSlotKey(reminder.person.id, occurrence.jalaliYear, reminder.daysBefore),
-          )
+          handledSlots
+            .get(user.id)
+            ?.has(notificationSlotKey(person.id, occurrence.jalaliYear, reminder.daysBefore))
         ) {
           continue;
         }
@@ -181,7 +210,7 @@ export class ReminderService {
           language: user.language,
           timezone: user.timezone,
           daysBefore: reminder.daysBefore,
-          person: reminder.person,
+          person,
           occurrence,
         });
       }
@@ -286,16 +315,30 @@ export class ReminderService {
     now: Date = new Date(),
     limit = RETRY_BATCH_LIMIT,
   ): Promise<DueRetryNotification[]> {
+    const pending = await this.reminders.findDueRetries(now, limit);
+    if (pending.length === 0) return [];
+
+    const userIds = [...new Set(pending.map((retry) => retry.userId))];
+    const enabledSlots = await this.reminders.findEnabledSlotKeysForUsers(userIds);
     const due: DueRetryNotification[] = [];
 
-    for (const retry of await this.reminders.findDueRetries(now, limit)) {
+    for (const retry of pending) {
       const user = await this.users.findById(retry.userId);
-      // No user: nothing to deliver to, and nothing ever will be. `NotificationLog.userId`
-      // cascades, so a genuinely deleted user has already taken this row with it and we
-      // only get here if the delete is racing us. Close the slot instead of leaving it
-      // pending, which would re-read it on every tick for no possible outcome.
-      if (!user) {
-        await this.reminders.markFailed(retry.log.id, 'notification target no longer exists');
+      // Terminal states: the user is gone, turned reminders off, deleted the
+      // person, or disabled this specific offset while the delivery was pending.
+      // Leaving any of these `pending` would re-read the row on every tick.
+      const stillEnabled = enabledSlots.has(`${retry.person.id}:${retry.log.daysBefore}`);
+      if (!user || !user.reminderEnabled || retry.person.deletedAt || !stillEnabled) {
+        await this.reminders.markFailed(
+          retry.log.id,
+          !user
+            ? 'notification target no longer exists'
+            : !user.reminderEnabled
+              ? 'reminders disabled by user'
+              : retry.person.deletedAt
+                ? 'person deleted'
+                : 'reminder disabled by user',
+        );
         continue;
       }
 
@@ -371,7 +414,12 @@ export class ReminderService {
     birthdayYear: number;
     daysBefore: number;
   }): Promise<SnoozeRecord | null> {
-    return this.reminders.findSnooze(input.userId, input.personId, input.birthdayYear, input.daysBefore);
+    return this.reminders.findSnooze(
+      input.userId,
+      input.personId,
+      input.birthdayYear,
+      input.daysBefore,
+    );
   }
 
   async markSnoozeSent(snoozeId: string, sentAt: Date = new Date()): Promise<void> {
@@ -406,7 +454,22 @@ export class ReminderService {
 
     for (const entry of await this.reminders.findDueSnoozes(now, limit)) {
       const user = await this.users.findById(entry.snooze.userId);
-      if (!user) continue;
+
+      // The user may have deleted the person or switched reminders off between
+      // tapping snooze and the delivery moment. The row must be closed, not
+      // left pending forever.
+      if (!user || !user.reminderEnabled || entry.person.deletedAt) {
+        await this.reminders.markSnoozeFailed(
+          entry.snooze.id,
+          !user
+            ? 'notification target no longer exists'
+            : !user.reminderEnabled
+              ? 'reminders disabled by user'
+              : 'person deleted',
+        );
+        continue;
+      }
+
       due.push({
         snooze: entry.snooze,
         person: entry.person,

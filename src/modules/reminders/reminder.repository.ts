@@ -1,9 +1,12 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaClient } from '@prisma/client';
+import { DEFAULT_LANGUAGE, isSupportedLanguage, type Language } from '../../shared/i18n/index.js';
+import type { DueTarget } from '../birthdays/birthday.calc.js';
 import { notificationSlotKey } from './reminder.types.js';
 import { leaseUntil } from './retry.js';
 import type {
   DeliveryStatus,
+  DueReminderCandidate,
   DueRetry,
   DueSnooze,
   NotificationLogRecord,
@@ -12,6 +15,10 @@ import type {
   ReminderWithPerson,
   SnoozeRecord,
 } from './reminder.types.js';
+
+function toLanguage(value: string): Language {
+  return isSupportedLanguage(value) ? value : DEFAULT_LANGUAGE;
+}
 
 function toReminderRecord(row: {
   id: string;
@@ -77,6 +84,7 @@ const personForDelivery = {
     birthDay: true,
     birthYear: true,
     notes: true,
+    deletedAt: true,
     // `as const` so the literal order survives the `satisfies` widening.
     interests: { select: { id: true, title: true }, orderBy: { createdAt: 'asc' as const } },
   },
@@ -91,6 +99,50 @@ export class PrismaReminderRepository implements ReminderRepository {
       orderBy: { daysBefore: 'desc' },
     });
     return rows.map(toReminderRecord);
+  }
+
+  /**
+   * One timezone's due reminders, filtered by month/day/offset in SQL.
+   *
+   * `targets` comes from `dueTargetsFor(today, offsets)` and is at most six
+   * triples, so this is a handful of indexed joins rather than a scan of every
+   * user. The notification log is deliberately not joined here: the caller
+   * batches those lookups for every candidate at once.
+   */
+  async findDueCandidates(
+    timezone: string,
+    targets: readonly DueTarget[],
+  ): Promise<DueReminderCandidate[]> {
+    if (targets.length === 0) return [];
+
+    const rows = await this.db.reminder.findMany({
+      where: {
+        enabled: true,
+        user: { reminderEnabled: true, timezone },
+        person: { deletedAt: null },
+        OR: targets.map((target) => ({
+          daysBefore: target.daysBefore,
+          person: {
+            birthMonth: target.month,
+            birthDay: { in: target.birthDays },
+          },
+        })),
+      },
+      include: {
+        user: { select: { id: true, language: true, timezone: true } },
+        person: personForDelivery,
+      },
+    });
+
+    return rows.map((row) => ({
+      reminder: toReminderRecord(row),
+      user: {
+        id: row.user.id,
+        language: toLanguage(row.user.language),
+        timezone: row.user.timezone,
+      },
+      person: row.person,
+    }));
   }
 
   async findEnabledForUser(userId: string): Promise<ReminderWithPerson[]> {
@@ -147,9 +199,35 @@ export class PrismaReminderRepository implements ReminderRepository {
     return rows.map(toReminderRecord);
   }
 
+  /**
+   * Removes every reminder of a person and every delivery row that references
+   * them.
+   *
+   * The soft-deleted person is gone from every read path, but a `pending`
+   * notification log or snooze would otherwise still be picked up by the retry
+   * pass and deliver a reminder for somebody the user deliberately deleted.
+   */
   async deleteForPerson(personId: string): Promise<number> {
-    const result = await this.db.reminder.deleteMany({ where: { personId } });
-    return result.count;
+    const [reminders] = await this.db.$transaction([
+      this.db.reminder.deleteMany({ where: { personId } }),
+      this.db.notificationLog.deleteMany({ where: { personId } }),
+      this.db.snooze.deleteMany({ where: { personId } }),
+    ]);
+    return reminders.count;
+  }
+
+  /**
+   * Drops the duplicate-send history after the birthday date itself changed.
+   *
+   * Slot identity is (person, Jalali year, offset), so without this an edit
+   * from Mehr 18 to Aban 2 would keep the old year's slots marked as handled
+   * and silently skip every reminder for the new date.
+   */
+  async resetDeliveryStateForPerson(personId: string, userId: string): Promise<void> {
+    await this.db.$transaction([
+      this.db.notificationLog.deleteMany({ where: { personId, userId } }),
+      this.db.snooze.deleteMany({ where: { personId, userId } }),
+    ]);
   }
 
   async findLog(
@@ -159,29 +237,27 @@ export class PrismaReminderRepository implements ReminderRepository {
     daysBefore: number,
   ): Promise<NotificationLogRecord | null> {
     const row = await this.db.notificationLog.findUnique({
-      where: { userId_personId_birthdayYear_daysBefore: { userId, personId, birthdayYear, daysBefore } },
+      where: {
+        userId_personId_birthdayYear_daysBefore: { userId, personId, birthdayYear, daysBefore },
+      },
     });
     return row ? toLogRecord(row) : null;
   }
 
-  async findLogByIdForUser(
-    logId: string,
-    userId: string,
-  ): Promise<NotificationLogRecord | null> {
-    const row = await this.db.notificationLog.findFirst({ where: { id: logId, userId } });
+  async findLogByIdForUser(logId: string, userId: string): Promise<NotificationLogRecord | null> {
+    const row = await this.db.notificationLog.findFirst({
+      where: { id: logId, userId, person: { deletedAt: null } },
+    });
     return row ? toLogRecord(row) : null;
   }
 
   /**
-   * Every notification this user already got, as a lookup set.
+   * Every slot this user has a delivery row for, whatever its status.
    *
-   * Only `sent` rows count. A `pending` row is a delivery in flight or awaiting
-   * retry, and treating it as "already sent" would make the reminder disappear
-   * exactly when the retry pass is about to deliver it.
-   *
-   * One query per scheduler tick instead of one per due reminder, which matters
-   * because the "already sent" check runs for every enabled reminder of every
-   * user with reminders.
+   * A `pending` row is a delivery in flight or awaiting retry, so it is already
+   * owned by the retry pass; reporting it as fresh would re-claim it on every
+   * tick. Kept for small call sites and tests; the scheduler uses the batched
+   * form below.
    */
   async findHandledSlotKeys(userId: string): Promise<Set<string>> {
     const rows = await this.db.notificationLog.findMany({
@@ -191,6 +267,60 @@ export class PrismaReminderRepository implements ReminderRepository {
     return new Set(
       rows.map((row) => notificationSlotKey(row.personId, row.birthdayYear, row.daysBefore)),
     );
+  }
+
+  /**
+   * Batched handled-slot lookup for one scheduler tick.
+   *
+   * Bounded to the years that can be due (this one and the next), so the query
+   * does not grow with every birthday the bot has ever delivered.
+   */
+  async findHandledSlotKeysForUsers(
+    userIds: readonly string[],
+    years: readonly number[],
+  ): Promise<Map<string, Set<string>>> {
+    if (userIds.length === 0 || years.length === 0) return new Map();
+
+    const byUser = new Map<string, Set<string>>();
+    // PostgreSQL has a hard bind-parameter limit (65535). A popular birthday
+    // can make every user due at once, so the ID list is chunked rather than
+    // handed to one `IN (...)` that would fail at scale.
+    const CHUNK_SIZE = 2_000;
+
+    for (let start = 0; start < userIds.length; start += CHUNK_SIZE) {
+      const chunk = userIds.slice(start, start + CHUNK_SIZE);
+      const rows = await this.db.notificationLog.findMany({
+        where: { userId: { in: chunk }, birthdayYear: { in: [...years] } },
+        select: { userId: true, personId: true, birthdayYear: true, daysBefore: true },
+      });
+
+      for (const row of rows) {
+        let slots = byUser.get(row.userId);
+        if (!slots) {
+          slots = new Set();
+          byUser.set(row.userId, slots);
+        }
+        slots.add(notificationSlotKey(row.personId, row.birthdayYear, row.daysBefore));
+      }
+    }
+
+    return byUser;
+  }
+
+  /** `personId:daysBefore` of every reminder still enabled for these users. */
+  async findEnabledSlotKeysForUsers(userIds: readonly string[]): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+
+    const rows = await this.db.reminder.findMany({
+      where: {
+        userId: { in: [...userIds] },
+        enabled: true,
+        person: { deletedAt: null },
+      },
+      select: { personId: true, daysBefore: true },
+    });
+
+    return new Set(rows.map((row) => `${row.personId}:${row.daysBefore}`));
   }
 
   async claimNotification(input: {
@@ -300,7 +430,9 @@ export class PrismaReminderRepository implements ReminderRepository {
     daysBefore: number,
   ): Promise<SnoozeRecord | null> {
     const row = await this.db.snooze.findUnique({
-      where: { userId_personId_birthdayYear_daysBefore: { userId, personId, birthdayYear, daysBefore } },
+      where: {
+        userId_personId_birthdayYear_daysBefore: { userId, personId, birthdayYear, daysBefore },
+      },
     });
     return row ? toSnoozeRecord(row) : null;
   }

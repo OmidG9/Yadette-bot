@@ -3,8 +3,12 @@
 > **مرجع سند:** `Prompts/Yadette — Product Roadmap & Development Phases.md`
 > **تاریخ گزارش:** 2026-09-29
 > **نسخه پروژه:** `0.2.0`
-> **وضعیت کد:** typecheck ✅ · lint ✅ · unit test ✅ (392/392) · integration test ✅ (91/91) · build ✅ · CI ✅
+> **وضعیت کد:** typecheck ✅ · lint ✅ · unit test ✅ (458/458) · integration test ✅ (107/107) · build ✅ · CI ✅
 > **روش ممیزی:** بررسی کامل repository و تطبیق خط‌به‌خط با بندهای Roadmap
+
+> 🆕 **آدیت ۲۰۲۶-۱۱-۲۵ (تست بار و باگ‌یابی):** کل مسیر کاربر با ۱۰٬۰۰۰ کاربر همزمان و ۷۰٬۰۰۰ آپدیت روی PostgreSQL واقعی تست شد (۰ خطا، ۰ نشت داده) و ۱۰٬۰۰۰ یادآوری با دو worker همزمان دقیقاً یک‌بار ارسال شد. ۱۸ باگ/ریسک — از جمله اسکن O(users) در scheduler، ارسال برای شخص حذف‌شده، و بی‌اعتبار نشدن لاگ بعد از ویرایش تولد — رفع شد. جزئیات: [`BUGFIX-REPORT.md`](BUGFIX-REPORT.md) · نتیجهٔ بار: [`load-test-results.md`](load-test-results.md).
+>
+> 💎 **فاز درآمد (P10) شروع شد:** سه طرح Free/Plus/Family، سقف ۱۰ نفر در Free، مدل‌های `Subscription`/`Payment`/`FamilyMembership`، پرداخت Sandbox/Stars/Zarinpal/کارت‌به‌کارت/کریپتو، تأیید ادمین، و خروجی `.ics` با آلارم پیاده‌سازی شدند. B2B حذف شد. پلن: [`MONETIZATION-PLAN.md`](MONETIZATION-PLAN.md) · راهنمای اتصال: [`PAYMENTS-SETUP.md`](PAYMENTS-SETUP.md).
 
 > ✅ **فاز P1 بسته شد.** هر ۹ بند بخش ۳ Roadmap پیاده‌سازی و تست شده‌اند (جز تست دستی Docker — Docker روی این ماشین نصب نیست).
 
@@ -28,8 +32,8 @@
 | P7 | Smart Personalization | ⬜ شروع نشده | 0% |
 | P8 | Analytics | ⬜ شروع نشده | 0% |
 | P9 | Web / Mini App | ⬜ شروع نشده | 0% |
-| P10 | Monetization | ⬜ شروع نشده | 0% |
-| P11 | Scale | ⬜ شروع نشده | 0% |
+| P10 | Monetization | 🟡 در حال اجرا | 40% |
+| P11 | Scale | 🟡 پایه‌گذاری‌شده | 15% |
 
 ### پاسخ کوتاه به سؤال اصلی
 
@@ -426,12 +430,12 @@ Roadmap می‌خواهد: `GIFTS_ENABLED=false`، `GROUPS_ENABLED=false`، `AI_
 برای جلوگیری از scope creep، این‌ها **عمداً** ساخته نشده‌اند و نباید ساخته شوند:
 
 - ❌ AI (فاز ۳) — AI هرگز نباید وارد Core Business Logic شود
-- ❌ Redis / BullMQ (فاز ۱۱) — بدون load واقعی
+- ❌ Redis / BullMQ (فاز ۱۱) — تا وقتی load واقعی نیاز را ثابت نکند
 - ❌ Microservices — Modular Monolith فعلی کافی است
-- ❌ Payment Gateway (فاز ۵) — فقط ثبت Contribution
-- ❌ Web Dashboard / Mini App (فاز ۹) — در صورت رشد محصول
-- ❌ Monetization (فاز ۱۰) — فقط بعد از مشاهدهٔ استفادهٔ واقعی
-- ❌ Analytics (فاز ۸) — نیازمند دادهٔ کاربر واقعی
+- ✅ Payment Sandbox/Stars/Zarinpal/دستی (فاز ۱۰) — پیاده‌سازی شد؛ پرداخت واقعی نیازمند credentials است
+- ❌ Web Dashboard / Mini App (فاز ۹) — فعلاً داخل خود تلگرام
+- 🟡 Analytics (فاز ۸) — هنوز پیاده‌سازی نشده
+- ❌ B2B / Business — طبق تصمیم محصول حذف شد
 
 ---
 

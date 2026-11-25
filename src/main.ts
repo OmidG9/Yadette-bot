@@ -1,5 +1,7 @@
+import type { Server } from 'node:http';
 import { env } from './config/env.js';
 import { featureFlags } from './config/feature-flags.js';
+import { startPaymentCallbackServer } from './modules/billing/payment.callback-server.js';
 import { createContainer } from './container.js';
 import { createBot } from './bot/bot.js';
 import { sendText } from './bot/helpers.js';
@@ -42,6 +44,9 @@ async function main(): Promise<void> {
   if (featureFlags.isEnabled('healthCheck')) {
     commands.push({ command: 'health', description: t('commands.health') });
   }
+  if (featureFlags.isEnabled('payments')) {
+    commands.push({ command: 'plans', description: t('commands.plans') });
+  }
   await bot.api.setMyCommands(commands);
 
   const job = new BirthdayReminderJob({
@@ -56,13 +61,30 @@ async function main(): Promise<void> {
 
   logger.info({ event: 'app.features', flags: featureFlags.snapshot() }, 'feature flags resolved');
 
-  // Check once at boot, then on the interval.
-  await scheduler.runOnce();
+  // `start()` runs every task once immediately and then on the interval. An
+  // extra `runOnce()` here would duplicate the whole first tick at boot.
   scheduler.start();
+
+  // The bank gateway needs a public HTTP callback; long polling does not give
+  // us one. It is started only for a configured live Zarinpal deployment.
+  let paymentCallbackServer: Server | null = null;
+  if (
+    featureFlags.isEnabled('payments') &&
+    env.PAYMENTS_MODE === 'live' &&
+    env.ZARINPAL_MERCHANT_ID &&
+    env.PAYMENT_CALLBACK_URL
+  ) {
+    paymentCallbackServer = startPaymentCallbackServer({
+      payments: services.payments,
+      port: env.PAYMENT_CALLBACK_PORT,
+    });
+  }
 
   // §3.6 — an operator can check the bot from Telegram, not only from a shell.
   if (featureFlags.isEnabled('healthCheck')) {
     bot.command('health', async (ctx) => {
+      // A command is never an answer to an open flow question.
+      await flowStore.clear(ctx.state.user.id);
       const report = await services.health.check();
       logger.info(
         { event: 'health.checked', state: report.state, userId: ctx.from?.id },
@@ -85,6 +107,9 @@ async function main(): Promise<void> {
       logger.info({ event: 'app.shutdown', reason }, 'shutting down');
 
       scheduler.stop();
+      if (paymentCallbackServer) {
+        await new Promise<void>((resolve) => paymentCallbackServer?.close(() => resolve()));
+      }
       await bot.stop().catch((error: unknown) => {
         logger.warn({ event: 'bot.stop.failed', err: toError(error) }, 'bot stop failed');
       });

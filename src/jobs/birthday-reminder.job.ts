@@ -6,13 +6,16 @@ import { t } from '../shared/i18n/index.js';
 import { reminderNotificationText, snoozeNotificationText } from '../bot/views/reminder.views.js';
 import { occurrenceInJalaliYear } from '../modules/birthdays/birthday.calc.js';
 import { diffInDays, jalaliToCivil, todayInTimeZone } from '../shared/utils/date.js';
-import type { ClaimedNotification, ReminderService } from '../modules/reminders/reminder.service.js';
+import type {
+  ClaimedNotification,
+  ReminderService,
+} from '../modules/reminders/reminder.service.js';
 import type { ScheduledTask } from '../modules/reminders/reminder.scheduler.js';
 import { snoozeKeyboard } from '../bot/keyboards/reminder.js';
 
 /** Only what delivery needs from the user module — keeps the job testable. */
 export interface NotificationTargets {
-  findById(userId: string): Promise<{ telegramId: string } | null>;
+  findById(userId: string): Promise<{ telegramId: string; reminderEnabled?: boolean } | null>;
 }
 
 /**
@@ -87,6 +90,18 @@ export class BirthdayReminderJob implements ScheduledTask {
         return;
       }
 
+      // The user may have switched reminders off after the due list was
+      // computed. The fresh pass must honour that instead of finishing a send
+      // the user just revoked.
+      if (user.reminderEnabled === false) {
+        await reminders.markFailed(claimed.log.id, 'reminders disabled by user');
+        logger.info(
+          { event: 'reminder.skipped.disabled', userId: notification.userId },
+          'reminder skipped: user disabled reminders',
+        );
+        return;
+      }
+
       await bot.api.sendMessage(
         user.telegramId,
         reminderNotificationText(
@@ -155,6 +170,32 @@ export class BirthdayReminderJob implements ScheduledTask {
         continue;
       }
 
+      /*
+       * The stored offset describes the day the reminder first became due, not
+       * the day this retry finally runs. A send that failed at 23:58 and is
+       * retried after midnight must say six days left, not seven — and a retry
+       * that outlived the birthday must not announce "today" a day late.
+       */
+      const actualDaysUntil = diffInDays(
+        todayInTimeZone(due.timezone),
+        jalaliToCivil(due.occurrence.jalali),
+      );
+
+      if (actualDaysUntil < 0) {
+        await this.deps.reminders.markFailed(log.id, 'reminder expired before retry');
+        logger.warn(
+          {
+            event: 'reminder.retry.expired',
+            userId: due.userId,
+            personId: due.person.id,
+            daysBefore: due.daysBefore,
+            daysUntil: actualDaysUntil,
+          },
+          'retry outlived the birthday, closed it',
+        );
+        continue;
+      }
+
       try {
         await this.deps.bot.api.sendMessage(
           user.telegramId,
@@ -163,7 +204,7 @@ export class BirthdayReminderJob implements ScheduledTask {
               person: due.person,
               jalali: due.occurrence.jalali,
               jalaliYear: due.occurrence.jalaliYear,
-              daysBefore: due.daysBefore,
+              daysBefore: actualDaysUntil,
             },
             due.language,
           ),
@@ -177,6 +218,7 @@ export class BirthdayReminderJob implements ScheduledTask {
             userId: due.userId,
             personId: due.person.id,
             daysBefore: due.daysBefore,
+            actualDaysUntil,
             attempt: log.attempts,
           },
           'reminder retried successfully',
@@ -248,7 +290,11 @@ export class BirthdayReminderJob implements ScheduledTask {
             })
             .catch((error: unknown) => {
               logger.warn(
-                { event: 'snooze.expiry.notice.failed', userId: snooze.userId, err: toError(error) },
+                {
+                  event: 'snooze.expiry.notice.failed',
+                  userId: snooze.userId,
+                  err: toError(error),
+                },
                 'could not tell the user the reminder expired',
               );
             });
@@ -282,7 +328,12 @@ export class BirthdayReminderJob implements ScheduledTask {
 
         await this.deps.reminders.markSnoozeSent(snooze.id);
         logger.info(
-          { event: 'snooze.sent', userId: snooze.userId, personId: person.id, daysBefore: daysUntil },
+          {
+            event: 'snooze.sent',
+            userId: snooze.userId,
+            personId: person.id,
+            daysBefore: daysUntil,
+          },
           'snoozed reminder delivered',
         );
       } catch (error) {
@@ -291,10 +342,7 @@ export class BirthdayReminderJob implements ScheduledTask {
     }
   }
 
-  private async recordFailure(
-    log: ClaimedNotification['log'],
-    error: unknown,
-  ): Promise<void> {
+  private async recordFailure(log: ClaimedNotification['log'], error: unknown): Promise<void> {
     const reason = toError(error).message.slice(0, 200);
     const outcome = await this.deps.reminders
       .handleFailure(log.id, log.attempts, reason)

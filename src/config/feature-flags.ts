@@ -50,6 +50,12 @@ const flagDefinitions = {
     defaultOn: true,
     description: 'Health probe reporting database reachability.',
   },
+  /** Plans, subscriptions and the payment screens. */
+  payments: {
+    env: 'PAYMENTS_ENABLED',
+    defaultOn: true,
+    description: 'Subscription plans, payment methods and phone-calendar export.',
+  },
   /**
    * Phase 2+ seams. Off by default and with no UI at all yet, but declared here
    * so a single place decides whether a phase is reachable.

@@ -2,6 +2,7 @@ import { t, languageDisplayName, type Language } from '../../shared/i18n/index.j
 import { AVAILABLE_TIMEZONES } from '../../shared/utils/date.js';
 import { escapeHtml } from '../../shared/utils/text.js';
 import type { UserSettings } from '../../modules/settings/settings.repository.js';
+import type { PlanEntitlements } from '../../modules/billing/billing.types.js';
 
 /**
  * §22 — settings screen.
@@ -11,7 +12,12 @@ import type { UserSettings } from '../../modules/settings/settings.repository.js
  * back to posting a brand new message, which would leave a duplicate settings
  * screen behind (e.g. re-picking the timezone that is already active).
  */
-export function settingsText(settings: UserSettings, lang: Language, notice?: string): string {
+export function settingsText(
+  settings: UserSettings,
+  lang: Language,
+  notice?: string,
+  plan?: PlanEntitlements,
+): string {
   const lines = [
     t('settings.title', lang),
     '',
@@ -20,9 +26,14 @@ export function settingsText(settings: UserSettings, lang: Language, notice?: st
       : t('settings.remindersOff', lang),
     t('settings.timezoneCurrent', lang, { value: escapeHtml(settings.timezone) }),
     t('settings.languageCurrent', lang, { value: languageDisplayName(lang) }),
-    '',
-    t('settings.dataHint', lang),
   ];
+
+  if (plan) {
+    const name = plan.plan === 'plus' ? 'Plus' : plan.plan === 'family' ? 'خانواده' : 'رایگان';
+    lines.push(t('settings.planCurrent', lang, { plan: name }));
+  }
+
+  lines.push('', t('settings.dataHint', lang));
 
   if (notice) {
     lines.push('', notice);

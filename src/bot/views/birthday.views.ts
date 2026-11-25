@@ -58,9 +58,13 @@ export function birthdayPickerText(input: PickerTextInput, lang: Language): stri
         }),
         t('picker.askYear', lang),
       );
-      if (input.error) parts.push('', input.error);
       break;
   }
+
+  // An invalid typed date always lands back on the month screen, so an error
+  // rendered only on the year screen used to be invisible: the picker silently
+  // reset with no explanation. Every screen can carry the error now.
+  if (input.error) parts.push('', input.error);
 
   return parts.join('\n');
 }

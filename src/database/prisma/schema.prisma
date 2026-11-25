@@ -21,6 +21,8 @@ model User {
   language        String
   reminderEnabled Boolean  @default(true)
   lastSeenAt      DateTime?
+  /// Short code embedded in the family invite deep link. Rotatable.
+  familyInviteCode String? @unique
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -29,8 +31,79 @@ model User {
   notificationLogs NotificationLog[]
   snoozes          Snooze[]
   flowStates       UserFlowState[]
+  subscription     Subscription?
+  familyOwned      FamilyMembership[] @relation("FamilyOwner")
+  familyMembership FamilyMembership? @relation("FamilyMember")
+  payments         Payment[]
 
   @@index([createdAt])
+  /// Drives the per-timezone due query in the scheduler.
+  @@index([reminderEnabled, timezone])
+}
+
+/// A paid or free plan attached to one user. Absence means FREE.
+model Subscription {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  /// free | plus | family
+  plan             String
+  /// active | expired | canceled
+  status           String   @default("active")
+  currentPeriodEnd DateTime
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, currentPeriodEnd])
+}
+
+/// One member of a family plan. The owner's subscription covers the members.
+model FamilyMembership {
+  id           String   @id @default(cuid())
+  ownerUserId  String
+  memberUserId String   @unique
+  createdAt    DateTime @default(now())
+
+  owner  User @relation("FamilyOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  member User @relation("FamilyMember", fields: [memberUserId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerUserId, memberUserId])
+  @@index([ownerUserId])
+}
+
+/// A payment attempt for a plan. One row per checkout, never reused.
+model Payment {
+  id             String    @id @default(cuid())
+  userId         String
+  /// plus | family
+  plan           String
+  /// monthly | yearly
+  billingPeriod  String
+  /// Toman for IRT, stars for XTR, cents for USDT.
+  amount         Int
+  /// IRT | XTR | USDT
+  currency       String
+  /// sandbox | zarinpal | card | crypto | stars
+  method         String
+  /// pending | paid | failed | canceled | expired
+  status         String    @default("pending")
+  /// Gateway authority or external transaction id. Unique when present.
+  providerRef    String?   @unique
+  /// Bank-gateway authority (kept separately from a Stars charge id).
+  authority      String?
+  /// Free text or tx hash submitted for a manual payment.
+  receiptText    String?
+  metadata       Json?
+  expiresAt      DateTime
+  paidAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
 }
 
 /// A person whose yearly birthday the user wants to remember.
@@ -132,6 +205,8 @@ model NotificationLog {
 
   @@unique([userId, personId, birthdayYear, daysBefore])
   @@index([userId, sentAt])
+  /// Batched "already handled" lookup, bounded to the current/next Jalali year.
+  @@index([userId, birthdayYear])
   @@index([personId, birthdayYear])
   /// Drives the retry pass: pending rows whose backoff has elapsed.
   @@index([status, nextAttemptAt])

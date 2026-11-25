@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { UserService } from '../../src/modules/users/user.service.js';
 import {
   db,
   disconnectTestDatabase,
@@ -162,6 +163,27 @@ describe('PrismaUserRepository (real database)', () => {
 
       expect(Object.keys(row!).sort()).toEqual(['id', 'language', 'timezone']);
     });
+  });
+});
+
+/**
+ * First contact is the one write that is not protected by an existing row.
+ * Telegram delivers updates at least once and two bot instances can process
+ * the same `/start`; the unique constraint must collapse them into one user
+ * instead of turning the loser into a generic error.
+ */
+describe('UserService.getOrCreate — real unique constraint race', () => {
+  it('lets many concurrent first contacts resolve to one user', async () => {
+    const service = new UserService(users, 'Asia/Tehran');
+    const telegramId = userInput().telegramId;
+
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => service.getOrCreate({ telegramId, firstName: 'Sara' })),
+    );
+
+    const ids = new Set(results.map((result) => result.user.id));
+    expect(ids.size).toBe(1);
+    expect(await db.user.count({ where: { telegramId } })).toBe(1);
   });
 });
 

@@ -117,4 +117,41 @@ describe('/start end to end', () => {
     await handleStart(ctx, deps(0));
     expect(sent[0]?.text).toContain('اسمش چیه؟');
   });
+
+  it('joins a family from the deep link and greets the new member', async () => {
+    const { ctx, sent } = ctxFor(fakeUser(), false, 'family_abc123def4');
+    const joined: string[] = [];
+    const familyDeps = {
+      services: {
+        persons: { countForUser: async () => 0 },
+        plans: {
+          joinFamily: async (userId: string, code: string) => {
+            joined.push(`${userId}:${code}`);
+            return { ok: true, ownerUserId: 'owner1' };
+          },
+        },
+      },
+      flowStore: { save: async () => undefined, clear: async () => undefined },
+    } as never;
+
+    await handleStart(ctx, familyDeps);
+
+    expect(joined).toEqual(['user1:abc123def4']);
+    expect(sent[0]?.text).toContain('خانواده');
+  });
+
+  it('reports a full family without claiming the user joined', async () => {
+    const { ctx, sent } = ctxFor(fakeUser(), false, 'family_abc123def4');
+    const familyDeps = {
+      services: {
+        persons: { countForUser: async () => 0 },
+        plans: { joinFamily: async () => ({ ok: false, reason: 'full' }) },
+      },
+      flowStore: { save: async () => undefined, clear: async () => undefined },
+    } as never;
+
+    await handleStart(ctx, familyDeps);
+
+    expect(sent[0]?.text).toContain('ظرفیت');
+  });
 });

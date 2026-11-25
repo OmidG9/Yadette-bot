@@ -98,16 +98,17 @@ const upcoming = (id: string, name: string): UpcomingBirthday => {
 };
 
 /** URL buttons carry no `callback_data` and never reach the parser. */
-function payloads(keyboard: unknown): string[] {  return (keyboard as { inline_keyboard: { callback_data?: string }[][] }).inline_keyboard
+function payloads(keyboard: unknown): string[] {
+  return (keyboard as { inline_keyboard: { callback_data?: string }[][] }).inline_keyboard
     .flat()
     .map((button) => button.callback_data)
     .filter((data): data is string => typeof data === 'string');
 }
 
 function labels(keyboard: unknown): string[] {
-  return (keyboard as { inline_keyboard: { text: string }[][] }).inline_keyboard.flat().map(
-    (button) => button.text,
-  );
+  return (keyboard as { inline_keyboard: { text: string }[][] }).inline_keyboard
+    .flat()
+    .map((button) => button.text);
 }
 
 /** Every `.ts` file under a directory, recursively. */
@@ -119,14 +120,43 @@ function walk(dir: string): string[] {
   });
 }
 
+describe('birthdayYearKeyboard only offers real birth years', () => {
+  it('never renders a year after the current one', () => {
+    const keyboard = birthdayYearKeyboard(1404, 1404, 'fa');
+    const data = payloads(keyboard);
+
+    expect(data).toContain('bd:y:1404');
+    expect(data).not.toContain('bd:y:1405');
+    expect(data).not.toContain('bd:y:1500');
+  });
+
+  it('clamps a forged page beyond the current year', () => {
+    const keyboard = birthdayYearKeyboard(1500, 1404, 'fa');
+    const data = payloads(keyboard);
+
+    expect(data.some((payload) => payload.startsWith('bd:y:'))).toBe(true);
+    expect(data).not.toContain('bd:y:1500');
+    expect(data).not.toContain('bd:y:1492');
+  });
+});
+
 const KEYBOARDS: [string, unknown][] = [
-  ['welcomeKeyboard (deep link)', welcomeKeyboard({ username: 'yadetteBot', lang: 'fa', flags: allFlagsOn() })],
-  ['welcomeKeyboard (no username)', welcomeKeyboard({ username: undefined, lang: 'fa', flags: allFlagsOn() })],
+  [
+    'welcomeKeyboard (deep link)',
+    welcomeKeyboard({ username: 'yadetteBot', lang: 'fa', flags: allFlagsOn() }),
+  ],
+  [
+    'welcomeKeyboard (no username)',
+    welcomeKeyboard({ username: undefined, lang: 'fa', flags: allFlagsOn() }),
+  ],
   ['personDetailsKeyboard (with interests)', personDetailsKeyboard(personId, 'fa', true)],
   ['personDetailsKeyboard (without interests)', personDetailsKeyboard(personId, 'fa', false)],
   ['personEditKeyboard', personEditKeyboard(personId)],
   ['listKeyboard (empty)', listKeyboard([])],
-  ['listKeyboard (three people)', listKeyboard([upcoming('a1', 'سارا'), upcoming('b2', 'امیر'), upcoming('c3', 'نگار')])],
+  [
+    'listKeyboard (three people)',
+    listKeyboard([upcoming('a1', 'سارا'), upcoming('b2', 'امیر'), upcoming('c3', 'نگار')]),
+  ],
   ['reminderKeyboard (mixed)', reminderKeyboard(personId, [reminder(7, true), reminder(0, false)])],
   ['pendingReminderKeyboard', pendingReminderKeyboard([7, 3, 1, 0])],
   ['interestsKeyboard (empty)', interestsKeyboard(personId, [])],
@@ -151,7 +181,10 @@ const KEYBOARDS: [string, unknown][] = [
   ['calendarKeyboard (current month)', calendarKeyboard(januaryMonth, today, 'fa', allFlagsOn())],
   ['calendarKeyboard (paged back)', calendarKeyboard(decemberMonth, today, 'fa', allFlagsOn())],
   ['calendarKeyboard (paged forward)', calendarKeyboard(februaryMonth, today, 'fa', allFlagsOn())],
-  ['calendarKeyboard (dashboard flag off)', calendarKeyboard(januaryMonth, today, 'fa', flagsExcept('dashboard'))],
+  [
+    'calendarKeyboard (dashboard flag off)',
+    calendarKeyboard(januaryMonth, today, 'fa', flagsExcept('dashboard')),
+  ],
 ];
 
 /**
@@ -216,7 +249,8 @@ describe('no file builds a callback payload by hand', () => {
   // comparison against `data.kind` elsewhere is the parser's own vocabulary and
   // is excluded, or this test would flag every dispatcher.
   const BUILDER_DIR = join('callbacks', 'data.ts');
-  const RAW = /['`](nav:[a-z]+|person:[a-z:]+|flow:[a-z:]+|reminder:[a-z:]+|interest:[a-z:]+|settings:[a-z:]+|snz:[a-z:]+|cal:[a-z:]+)['`]/;
+  const RAW =
+    /['`](nav:[a-z]+|person:[a-z:]+|flow:[a-z:]+|reminder:[a-z:]+|interest:[a-z:]+|settings:[a-z:]+|snz:[a-z:]+|cal:[a-z:]+)['`]/;
 
   it('finds no raw payload literals outside callbacks/data.ts', () => {
     const root = join(process.cwd(), 'src', 'bot');

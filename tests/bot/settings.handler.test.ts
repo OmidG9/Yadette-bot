@@ -279,7 +279,12 @@ describe('settings actions', () => {
     await handleSettingsCallback(
       ctx,
       { kind: 'settings:tz:set', timezone: 'Asia/Tehran' },
-      deps({ settings: { setTimezone: async () => SETTINGS } }),
+      deps({
+        settings: {
+          setTimezone: async () => SETTINGS,
+          get: async () => SETTINGS,
+        },
+      }),
     );
 
     expect(sent).toEqual([]);

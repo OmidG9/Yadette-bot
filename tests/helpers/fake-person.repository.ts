@@ -1,6 +1,7 @@
 import {
-  buildSearchText,
+  MAX_SEARCH_QUERY_LENGTH,
   MIN_SEARCH_LENGTH,
+  buildSearchText,
   normalizePersian,
 } from '../../src/shared/utils/persian.js';
 import type {
@@ -112,12 +113,8 @@ export class FakePersonRepository implements PersonRepository {
   }
 
   /** Mirrors the real query: folded query against the folded stored blob. */
-  async searchForUser(
-    userId: string,
-    query: string,
-    limit = 20,
-  ): Promise<PersonWithReminders[]> {
-    const needle = normalizePersian(query);
+  async searchForUser(userId: string, query: string, limit = 20): Promise<PersonWithReminders[]> {
+    const needle = normalizePersian(query).slice(0, MAX_SEARCH_QUERY_LENGTH);
     if (needle.length < MIN_SEARCH_LENGTH) return [];
 
     return (await this.findAllForUser(userId))

@@ -28,7 +28,8 @@ export const SCHEDULER_FAILURE_THRESHOLD = 3;
 
 export class Scheduler {
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
+  /** Per task, so a slow task cannot starve an unrelated one. */
+  private readonly running = new Set<string>();
   private stopped = true;
   /** Per task, so one healthy task cannot mask another that is failing. */
   private readonly failures = new Map<string, number>();
@@ -124,12 +125,15 @@ export class Scheduler {
   }
 
   private async execute(task: ScheduledTask): Promise<void> {
-    if (this.running) {
-      logger.debug({ event: 'scheduler.skipped', task: task.name }, 'previous run still in progress');
+    if (this.running.has(task.name)) {
+      logger.debug(
+        { event: 'scheduler.skipped', task: task.name },
+        'previous run still in progress',
+      );
       return;
     }
 
-    this.running = true;
+    this.running.add(task.name);
     const startedAt = Date.now();
 
     try {
@@ -155,7 +159,7 @@ export class Scheduler {
         'task failed',
       );
     } finally {
-      this.running = false;
+      this.running.delete(task.name);
     }
   }
 }

@@ -53,10 +53,7 @@ export function occurrenceInJalaliYear(rule: BirthdayRule, jalaliYear: number): 
 }
 
 /** The first occurrence of a birthday on or after `today`. */
-export function nextOccurrence(
-  rule: BirthdayRule,
-  today: JalaliDate,
-): BirthdayOccurrence {
+export function nextOccurrence(rule: BirthdayRule, today: JalaliDate): BirthdayOccurrence {
   const todayCivil = jalaliToCivil(today);
   const todayDay = civilToDayNumber(todayCivil);
 
@@ -100,6 +97,66 @@ export function resolveDueOccurrence(
   if (nextYearDueDay === todayDay) return nextYear;
 
   return null;
+}
+
+/**
+ * A birthday date that has a reminder due today.
+ *
+ * Built by walking the offsets from today instead of walking every stored
+ * person: the scheduler can then ask the database for rows matching a handful
+ * of month/day/offset triples in one query per timezone, rather than loading
+ * every user and every reminder on every tick.
+ */
+export interface DueTarget {
+  /** Jalali month of the observed birthday. */
+  month: number;
+  /** Jalali day of the observed birthday. */
+  day: number;
+  /** Reminder offset that is due today. */
+  daysBefore: number;
+  /** Jalali year the birthday belongs to. */
+  birthdayYear: number;
+  /**
+   * Stored `birthDay` values that resolve to this observed day.
+   *
+   * Usually just `[day]`. Esfand 30 is observed on Esfand 29 in a common year,
+   * so that one target has to match both stored spellings.
+   */
+  birthDays: number[];
+}
+
+/**
+ * Every birthday date whose reminder fires today, for the given offsets.
+ *
+ * `today + daysBefore` is the birthday, so one subtraction per offset answers
+ * the whole database query instead of one occurrence calculation per person.
+ */
+export function dueTargetsFor(today: JalaliDate, offsets: readonly number[]): DueTarget[] {
+  const todayCivil = jalaliToCivil(today);
+  const targets = new Map<string, DueTarget>();
+
+  for (const daysBefore of offsets) {
+    const birthday = civilToJalali(addDays(todayCivil, daysBefore));
+    const key = `${birthday.jm}:${birthday.jd}:${daysBefore}`;
+    if (targets.has(key)) continue;
+
+    const birthDays = [birthday.jd];
+    // Esfand 30 does not exist in a common year and is observed on the 29th,
+    // so a person stored with day 30 must be matched by the 29th's target.
+    if (birthday.jm === 12 && birthday.jd === 29 && jalaliMonthLength(birthday.jy, 12) === 29) {
+      birthDays.push(30);
+    }
+
+    targets.set(key, {
+      month: birthday.jm,
+      day: birthday.jd,
+      daysBefore,
+      birthdayYear: birthday.jy,
+      birthDays,
+    });
+  }
+
+  return [...targets.values()];
 }
 
 /** Age in years, based on Jalali years. */

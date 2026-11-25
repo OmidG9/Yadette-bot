@@ -31,7 +31,7 @@ interface SentMessage {
 }
 
 function makeJob(
-  users: { telegramId: string }[] | null,
+  users: { telegramId: string; reminderEnabled?: boolean }[] | null,
   canSnooze?: boolean,
 ): {
   job: BirthdayReminderJob;
@@ -53,9 +53,15 @@ function makeJob(
     },
   };
 
+  const target = users?.[0];
   const job = new BirthdayReminderJob({
     reminders: service,
-    users: { findById: async () => (users === null ? null : { telegramId: '42' }) },
+    users: {
+      findById: async () =>
+        users === null
+          ? null
+          : { telegramId: target?.telegramId ?? '42', reminderEnabled: target?.reminderEnabled },
+    },
     bot: bot as never,
     canSnooze,
   });
@@ -66,8 +72,7 @@ function makeJob(
 /** Flattens an inline keyboard to the callback payloads it carries. */
 function snoozePayloads(message: SentMessage): string[] {
   const markup = message.options?.reply_markup as
-    | { inline_keyboard?: { callback_data?: string }[][] }
-    | undefined;
+    { inline_keyboard?: { callback_data?: string }[][] } | undefined;
   return (markup?.inline_keyboard ?? []).flat().map((button) => button.callback_data ?? '');
 }
 
@@ -103,6 +108,16 @@ describe('delivering a birthday reminder', () => {
     await job.run();
 
     expect(sent).toHaveLength(1);
+  });
+
+  it('does not finish a send the user revoked after the due query', async () => {
+    const { job, service, sent } = makeJob([{ telegramId: '42', reminderEnabled: false }]);
+
+    await job.run();
+
+    expect(sent).toHaveLength(0);
+    // The slot is closed, not left pending for a retry the user never asked for.
+    expect(await service.findDueNotifications(birthday)).toHaveLength(0);
   });
 
   /**
@@ -342,6 +357,91 @@ describe('two workers racing the same delivery', () => {
  * the wrong countdown, and a reminder postponed across the birthday itself would
  * announce a birthday that has already happened.
  */
+/**
+ * A retry can cross midnight. The text has to describe the day it is actually
+ * sent on, not the day the first attempt was made — and a retry that outlived
+ * the birthday must not say "today" a day late.
+ */
+describe('a retried reminder is re-dated when it is delivered', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function makeRetryHarness(): {
+    job: BirthdayReminderJob;
+    sent: string[];
+    failNext: () => void;
+  } {
+    const reminders = new FakeReminderRepository();
+    reminders.seed(person);
+    const service = new ReminderService(reminders, new FakeUserRepository([fakeUser()]));
+    const sent: string[] = [];
+    let shouldFail = false;
+
+    const bot = {
+      api: {
+        sendMessage: async (_chatId: string, text: string) => {
+          if (shouldFail) {
+            shouldFail = false;
+            throw new Error('telegram unreachable');
+          }
+          sent.push(text);
+          return { message_id: 1 };
+        },
+      },
+    };
+
+    return {
+      job: new BirthdayReminderJob({
+        reminders: service,
+        users: { findById: async () => ({ telegramId: '42' }) },
+        bot: bot as never,
+      }),
+      sent,
+      failNext: () => {
+        shouldFail = true;
+      },
+    };
+  }
+
+  it('uses the days actually remaining after the clock crossed midnight', async () => {
+    const { job, sent, failNext } = makeRetryHarness();
+
+    // 20:25Z is 23:55 in Tehran, so the ten-minute backoff lands after midnight.
+    vi.setSystemTime(new Date('2026-10-03T20:25:00.000Z'));
+    failNext();
+    await job.run();
+    expect(sent).toHaveLength(0);
+
+    vi.setSystemTime(new Date('2026-10-03T20:35:00.000Z'));
+    await job.run();
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(toPersianDigits(6));
+    expect(sent[0]).not.toContain(toPersianDigits(7));
+  });
+
+  it('drops a retry whose birthday has already passed', async () => {
+    const { job, sent, failNext } = makeRetryHarness();
+
+    vi.setSystemTime(new Date('2026-10-10T06:00:00.000Z'));
+    failNext();
+    await job.run();
+    expect(sent).toHaveLength(0);
+
+    // Long after the birthday: the "today" message would be a day late.
+    vi.setSystemTime(new Date('2026-10-11T06:00:00.000Z'));
+    await job.run();
+    await job.run();
+
+    expect(sent).toHaveLength(0);
+  });
+});
+
 describe('a snoozed reminder is re-dated when it is delivered', () => {
   beforeEach(() => {
     vi.useFakeTimers();

@@ -1,6 +1,11 @@
 import type { Interest, Person, Prisma, PrismaClient, Reminder } from '@prisma/client';
 import { NotFoundError } from '../../shared/errors/index.js';
-import { MIN_SEARCH_LENGTH, buildSearchText, normalizePersian } from '../../shared/utils/persian.js';
+import {
+  MAX_SEARCH_QUERY_LENGTH,
+  MIN_SEARCH_LENGTH,
+  buildSearchText,
+  normalizePersian,
+} from '../../shared/utils/persian.js';
 import type {
   CreatePersonInput,
   InterestRecord,
@@ -62,11 +67,7 @@ function toWithRelations(row: PersonRow): PersonWithReminders {
  * text it mirrors. Adding a field to search means adding it here and in the
  * backfill migration, nothing else.
  */
-function searchTextOf(
-  name: string,
-  notes: string | null,
-  interests: string[],
-): string {
+function searchTextOf(name: string, notes: string | null, interests: string[]): string {
   return buildSearchText([name, notes, ...interests]);
 }
 
@@ -176,7 +177,7 @@ export class PrismaPersonRepository implements PersonRepository {
     query: string,
     limit = SEARCH_RESULT_LIMIT,
   ): Promise<PersonWithReminders[]> {
-    const needle = normalizePersian(query);
+    const needle = normalizePersian(query).slice(0, MAX_SEARCH_QUERY_LENGTH);
     if (needle.length < MIN_SEARCH_LENGTH) return [];
 
     const rows = await this.db.person.findMany({
@@ -248,7 +249,13 @@ export class PrismaPersonRepository implements PersonRepository {
 
     await this.db.person.update({
       where: { id: personId },
-      data: { searchText: searchTextOf(person.name, person.notes, interests.map((row) => row.title)) },
+      data: {
+        searchText: searchTextOf(
+          person.name,
+          person.notes,
+          interests.map((row) => row.title),
+        ),
+      },
     });
   }
 }

@@ -95,7 +95,9 @@ export class PrismaUserRepository implements UserRepository {
     await this.db.user.deleteMany({ where: { id } });
   }
 
-  async findUsersWithRemindersEnabled(): Promise<Pick<UserRecord, 'id' | 'timezone' | 'language'>[]> {
+  async findUsersWithRemindersEnabled(): Promise<
+    Pick<UserRecord, 'id' | 'timezone' | 'language'>[]
+  > {
     const rows = await this.db.user.findMany({
       where: { reminderEnabled: true },
       select: { id: true, timezone: true, language: true },
@@ -105,5 +107,14 @@ export class PrismaUserRepository implements UserRepository {
       timezone: row.timezone,
       language: toLanguage(row.language),
     }));
+  }
+
+  async findReminderTimezones(): Promise<string[]> {
+    const rows = await this.db.user.findMany({
+      where: { reminderEnabled: true },
+      distinct: ['timezone'],
+      select: { timezone: true },
+    });
+    return rows.map((row) => row.timezone);
   }
 }

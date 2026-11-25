@@ -18,6 +18,8 @@ function userFacingText(error: AppError, lang: Language): string {
     case 'VALIDATION_ERROR':
     case 'CONFLICT':
       return t('errors.invalidInput', lang);
+    case 'PLAN_LIMIT':
+      return t('errors.planLimit', lang);
     default:
       return t('errors.generic', lang);
   }

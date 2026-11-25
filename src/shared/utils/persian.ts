@@ -31,9 +31,7 @@ export function normalizePersian(input: string): string {
     .normalize('NFKC')
     .replace(ARABIC_YEH, '\u06CC')
     .replace(ARABIC_KAF, '\u06A9')
-    .replace(EXTENDED_ARABIC_INDIC_DIGITS, (digit) =>
-      String(digit.charCodeAt(0) - 0x06f0),
-    )
+    .replace(EXTENDED_ARABIC_INDIC_DIGITS, (digit) => String(digit.charCodeAt(0) - 0x06f0))
     .replace(ARABIC_INDIC_DIGITS, (digit) => String(digit.charCodeAt(0) - 0x0660))
     .replace(ARABIC_DIACRITICS, '')
     .replace(ZERO_WIDTH_NON_JOINER, '')
@@ -53,3 +51,12 @@ export function buildSearchText(parts: Array<string | null | undefined>): string
 
 /** Shortest query worth running against the database. */
 export const MIN_SEARCH_LENGTH = 2;
+
+/**
+ * Longest query that is actually searched.
+ *
+ * A Telegram text message can be 4096 characters; passing all of that to a
+ * `contains` scan is pointless and lets a single update make the database work
+ * far harder than the UI can display. The result is truncated before folding.
+ */
+export const MAX_SEARCH_QUERY_LENGTH = 80;

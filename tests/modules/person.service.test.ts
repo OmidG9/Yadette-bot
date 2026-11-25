@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { NotFoundError, ValidationError } from '../../src/shared/errors/index.js';
+import {
+  NotFoundError,
+  PlanLimitError,
+  ValidationError,
+} from '../../src/shared/errors/index.js';
 import { PersonService } from '../../src/modules/people/person.service.js';
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
 
@@ -63,6 +67,25 @@ describe('PersonService', () => {
         service.create(ALICE, { name: 'سارا', birthMonth: 13, birthDay: 1 }),
       ).rejects.toBeInstanceOf(ValidationError);
     });
+
+    it('deduplicates reminder offsets and rejects unsupported ones', async () => {
+      const person = await service.create(ALICE, {
+        name: 'سارا',
+        birthMonth: 7,
+        birthDay: 13,
+        reminderDays: [7, 7, 3, 3],
+      });
+      expect(person.reminders.map((item) => item.daysBefore).sort((a, b) => b - a)).toEqual([7, 3]);
+
+      await expect(
+        service.create(ALICE, {
+          name: 'سارا',
+          birthMonth: 7,
+          birthDay: 13,
+          reminderDays: [5],
+        }),
+      ).rejects.toBeInstanceOf(ValidationError);
+    });
   });
 
   describe('ownership', () => {
@@ -108,10 +131,12 @@ describe('PersonService', () => {
     it('refuses to touch interests of a person owned by someone else', async () => {
       const personId = await createFor(ALICE);
 
-      await expect(
-        service.replaceInterests(BOB, personId, 'ورزش'),
-      ).rejects.toBeInstanceOf(NotFoundError);
-      await expect(service.addInterests(BOB, personId, 'ورزش')).rejects.toBeInstanceOf(NotFoundError);
+      await expect(service.replaceInterests(BOB, personId, 'ورزش')).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
+      await expect(service.addInterests(BOB, personId, 'ورزش')).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
       expect((await service.getForUser(ALICE, personId)).interests).toHaveLength(2);
     });
 
@@ -156,9 +181,9 @@ describe('PersonService', () => {
       const bobPerson = await createFor(BOB, 'امیر');
       const interest = (await service.getForUser(ALICE, alicePerson)).interests[0]!;
 
-      await expect(
-        service.removeInterest(BOB, bobPerson, interest.id),
-      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(service.removeInterest(BOB, bobPerson, interest.id)).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
       expect((await service.getForUser(ALICE, alicePerson)).interests).toHaveLength(2);
     });
   });
@@ -172,6 +197,77 @@ describe('PersonService', () => {
       expect(await service.existsForUser(ALICE, personId)).toBe(false);
       expect(await service.listForUser(ALICE)).toHaveLength(0);
       expect(await service.countForUser(ALICE)).toBe(0);
+    });
+  });
+
+  describe('free plan limit', () => {
+    it('blocks the person after the policy limit is reached', async () => {
+      const limited = new PersonService(repository, undefined, {
+        canAddPerson: async (_userId, count) => count < 10,
+      });
+
+      for (let index = 0; index < 10; index += 1) {
+        await limited.create(ALICE, {
+          name: `Person ${index}`,
+          birthMonth: 1,
+          birthDay: 1,
+        });
+      }
+
+      await expect(
+        limited.create(ALICE, { name: 'Person 11', birthMonth: 1, birthDay: 1 }),
+      ).rejects.toBeInstanceOf(PlanLimitError);
+      expect(await limited.countForUser(ALICE)).toBe(10);
+    });
+  });
+
+  /**
+   * Slot identity is (person, year, offset), not the date. Editing the date
+   * without invalidating the delivery history would keep the old year's slots
+   * marked as handled and silently skip every reminder for the new date.
+   */
+  describe('birthday edit invalidates delivery history', () => {
+    it('resets the person after a birthday change', async () => {
+      const resets: Array<{ personId: string; userId: string }> = [];
+      const withResetter = new PersonService(repository, {
+        resetDeliveryStateForPerson: async (personId, userId) => {
+          resets.push({ personId, userId });
+        },
+      });
+      const person = await withResetter.create(ALICE, {
+        name: 'سارا',
+        birthMonth: 7,
+        birthDay: 13,
+        birthYear: 1370,
+      });
+
+      await withResetter.updateBirthday(ALICE, person.id, { month: 8, day: 2 });
+
+      expect(resets).toEqual([{ personId: person.id, userId: ALICE }]);
+    });
+
+    it('does not reset anything for a rename or a foreign person', async () => {
+      const resets: string[] = [];
+      const withResetter = new PersonService(repository, {
+        resetDeliveryStateForPerson: async (personId) => {
+          resets.push(personId);
+        },
+      });
+      const person = await withResetter.create(ALICE, {
+        name: 'سارا',
+        birthMonth: 7,
+        birthDay: 13,
+      });
+
+      await withResetter.updateName(ALICE, person.id, 'سارا رضایی');
+      await withResetter.update(ALICE, person.id, { birthYear: 1371 });
+      // Re-saving the same date is a no-op, not a reason to forget deliveries.
+      await withResetter.updateBirthday(ALICE, person.id, { month: 7, day: 13 });
+      await expect(
+        withResetter.updateBirthday(BOB, person.id, { month: 8, day: 2 }),
+      ).rejects.toBeInstanceOf(NotFoundError);
+
+      expect(resets).toEqual([]);
     });
   });
 });

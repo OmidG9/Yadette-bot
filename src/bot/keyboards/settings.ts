@@ -8,14 +8,19 @@ import {
 } from '../callbacks/data.js';
 import { AVAILABLE_TIMEZONES } from '../../shared/utils/date.js';
 import type { UserSettings } from '../../modules/settings/settings.repository.js';
+import type { PlanEntitlements } from '../../modules/billing/billing.types.js';
 
 /** Settings menu (§22). */
-export function settingsKeyboard(settings: UserSettings, lang: Language = 'fa'): InlineKeyboard {
+export function settingsKeyboard(
+  settings: UserSettings,
+  lang: Language = 'fa',
+  plan?: PlanEntitlements,
+): InlineKeyboard {
   const reminderLabel = settings.reminderEnabled
     ? t('settings.remindersOn', lang)
     : t('settings.remindersOff', lang);
 
-  return new InlineKeyboard()
+  const keyboard = new InlineKeyboard()
     .text(reminderLabel, settingsCallback('reminders'))
     .row()
     .text(
@@ -26,8 +31,22 @@ export function settingsKeyboard(settings: UserSettings, lang: Language = 'fa'):
       plainText('settings.languageCurrent', lang, { value: languageDisplayName(lang) }),
       settingsCallback('language'),
     )
-    .row()
-    // Destructive action on its own row, deliberately away from the exit button.
+    .row();
+
+  if (plan) {
+    const planName = plan.plan === 'plus' ? 'Plus' : plan.plan === 'family' ? 'خانواده' : 'رایگان';
+    keyboard
+      .text(`${t('settings.subscriptionButton', lang)} · ${planName}`, settingsCallback('subscription'))
+      .text(t('settings.calendarButton', lang), settingsCallback('calendar'))
+      .row();
+
+    if (plan.family) {
+      keyboard.text(t('settings.familyButton', lang), settingsCallback('family')).row();
+    }
+  }
+
+  // Destructive action on its own row, deliberately away from the exit button.
+  return keyboard
     .text(t('settings.dataButton', lang), deleteDataCallback('ask'))
     .row()
     .text(t('buttons.home', lang), navCallback('menu'));

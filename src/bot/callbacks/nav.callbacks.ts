@@ -21,6 +21,7 @@ import { toError } from '../../shared/errors/index.js';
 import { startAddPerson } from '../conversations/add-person.js';
 import { startSearch } from '../conversations/search.js';
 import { hydrateContext } from '../middleware/hydrate-user.js';
+import { exportCalendar, showFamily, showPlans } from './billing.callbacks.js';
 import type { FlowStore } from '../conversations/flow.store.js';
 import type { Services } from '../../container.js';
 
@@ -43,6 +44,14 @@ export async function handleNavCallback(
   const { services, flowStore } = deps;
   const lang = ctx.state.lang;
 
+  // Every navigation button leaves the conversation it was pressed in. `add`
+  // and `search` start their own flow and overwrite the state themselves;
+  // everything else must drop it, or the next text is read as an answer to a
+  // question the user has already walked away from.
+  if (target !== 'add' && target !== 'search') {
+    await flowStore.clear(ctx.state.user.id);
+  }
+
   switch (target) {
     // The real home screen: one button per section, exactly what the
     // «🏠 منوی اصلی» buttons promise. It used to render the birthday list,
@@ -61,11 +70,7 @@ export async function handleNavCallback(
       const username = ctx.me.username;
       const text = welcomeText(user, false, peopleCount, lang);
       const body = username ? text : `${text}\n\n${t('start.ctaFallback', lang)}`;
-      await editOrSend(
-        ctx,
-        body,
-        welcomeKeyboard({ username, lang, flags: featureFlags }),
-      );
+      await editOrSend(ctx, body, welcomeKeyboard({ username, lang, flags: featureFlags }));
       return true;
     }
 
@@ -82,14 +87,13 @@ export async function handleNavCallback(
     // possible (see `welcomeKeyboard`).
     case 'add': {
       await ackCallback(ctx);
-      await startAddPerson(ctx, flowStore);
+      await startAddPerson(ctx, flowStore, services);
       return true;
     }
 
     case 'settings': {
       await ackCallback(ctx);
-      const settings = await services.settings.get(ctx.state.user.id);
-      await editOrSend(ctx, settingsText(settings, lang), settingsKeyboard(settings, lang));
+      await showSettings(ctx, services);
       return true;
     }
 
@@ -100,18 +104,26 @@ export async function handleNavCallback(
       await ackCallback(ctx);
       const buckets = await services.birthdays.getDashboardForUser(ctx.state.user.id);
       if (!buckets) {
-        await editOrSend(ctx, welcomeText(ctx.state.user, false, 0, lang), welcomeKeyboard({
+        await editOrSend(
+          ctx,
+          welcomeText(ctx.state.user, false, 0, lang),
+          welcomeKeyboard({
+            username: ctx.me.username,
+            lang,
+            flags: featureFlags,
+          }),
+        );
+        return true;
+      }
+      await editOrSend(
+        ctx,
+        dashboardText(buckets, lang),
+        welcomeKeyboard({
           username: ctx.me.username,
           lang,
           flags: featureFlags,
-        }));
-        return true;
-      }
-      await editOrSend(ctx, dashboardText(buckets, lang), welcomeKeyboard({
-        username: ctx.me.username,
-        lang,
-        flags: featureFlags,
-      }));
+        }),
+      );
       return true;
     }
 
@@ -198,11 +210,44 @@ async function showHealth(ctx: AppContext, deps: NavDeps): Promise<void> {
 
   try {
     const report = await deps.health.check();
+    const failed = report.checks.filter((check) => !check.ok);
+    if (failed.length > 0) {
+      // The raw reason is safe in the log and useful to an operator; the
+      // Telegram message deliberately shows only the sanitized label.
+      logger.warn(
+        {
+          event: 'health.check.degraded',
+          userId: ctx.state.user.id,
+          state: report.state,
+          checks: failed.map((check) => ({ name: check.name, reason: check.reason })),
+        },
+        'health probe reported a failure',
+      );
+    }
     await editOrSend(ctx, healthText(report, lang), listKeyboard([]));
   } catch (error) {
     logger.error({ event: 'health.check.failed', err: toError(error) }, 'health probe threw');
     await editOrSend(ctx, t('health.degraded', lang));
   }
+}
+
+/** One settings screen, with the plan line and billing buttons when available. */
+async function showSettings(
+  ctx: AppContext,
+  services: Services,
+  notice?: string,
+): Promise<void> {
+  const [settings, plan] = await Promise.all([
+    services.settings.get(ctx.state.user.id),
+    featureFlags.isEnabled('payments')
+      ? services.plans?.getEntitlements(ctx.state.user.id)
+      : undefined,
+  ]);
+  await editOrSend(
+    ctx,
+    settingsText(settings, ctx.state.lang, notice, plan),
+    settingsKeyboard(settings, ctx.state.lang, plan),
+  );
 }
 
 /** `settings:*` callbacks. */
@@ -215,14 +260,19 @@ export async function handleSettingsCallback(
   const lang = ctx.state.lang;
   const userId = ctx.state.user.id;
 
+  if (
+    !featureFlags.isEnabled('payments') &&
+    (data.kind === 'settings:subscription' ||
+      data.kind === 'settings:calendar' ||
+      data.kind === 'settings:family')
+  ) {
+    return false;
+  }
+
   switch (data.kind) {
     case 'settings:reminders': {
-      const settings = await services.settings.toggleReminders(userId);
-      await editOrSend(
-        ctx,
-        settingsText(settings, lang, t('settings.saved', lang)),
-        settingsKeyboard(settings, lang),
-      );
+      await services.settings.toggleReminders(userId);
+      await showSettings(ctx, services, t('settings.saved', lang));
       return true;
     }
 
@@ -239,14 +289,10 @@ export async function handleSettingsCallback(
     case 'settings:tz:set': {
       // `parseCallbackData` guarantees a timezone for this kind.
       const settings = await services.settings.setTimezone(userId, data.timezone as string);
-      await editOrSend(
+      await showSettings(
         ctx,
-        settingsText(
-          settings,
-          lang,
-          t('settings.savedTimezone', lang, { value: settings.timezone }),
-        ),
-        settingsKeyboard(settings, lang),
+        services,
+        t('settings.savedTimezone', lang, { value: settings.timezone }),
       );
       return true;
     }
@@ -254,12 +300,23 @@ export async function handleSettingsCallback(
     // Only Persian exists so far, but the answer stays on the settings screen:
     // a bare message with no keyboard used to be a dead end.
     case 'settings:language': {
-      const settings = await services.settings.get(userId);
-      await editOrSend(
-        ctx,
-        settingsText(settings, lang, t('settings.languageOnlyFa', lang)),
-        settingsKeyboard(settings, lang),
-      );
+      await showSettings(ctx, services, t('settings.languageOnlyFa', lang));
+      return true;
+    }
+
+    case 'settings:subscription': {
+      await showPlans(ctx, services);
+      return true;
+    }
+
+    case 'settings:calendar': {
+      await ackCallback(ctx);
+      await exportCalendar(ctx, services);
+      return true;
+    }
+
+    case 'settings:family': {
+      await showFamily(ctx, services);
       return true;
     }
 
@@ -269,8 +326,7 @@ export async function handleSettingsCallback(
     }
 
     case 'settings:data:no': {
-      const settings = await services.settings.get(userId);
-      await editOrSend(ctx, settingsText(settings, lang), settingsKeyboard(settings, lang));
+      await showSettings(ctx, services);
       return true;
     }
 

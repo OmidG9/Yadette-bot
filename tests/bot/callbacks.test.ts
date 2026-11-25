@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
   addInterestCallback,
+  calendarExportCallback,
   deleteDataCallback,
+  familyInviteCallback,
+  familyLeaveCallback,
+  familyRemoveCallback,
   interestDeleteCallback,
   navCallback,
   parseCallbackData,
+  paymentApproveCallback,
+  paymentCreateCallback,
+  paymentReceiptCallback,
+  paymentRejectCallback,
+  paymentSandboxCallback,
   personCallback,
+  planBuyCallback,
+  planViewCallback,
   reminderPendingCallback,
   reminderToggleCallback,
+  settingsCallback,
   timezoneCallback,
 } from '../../src/bot/callbacks/data.js';
 
@@ -121,5 +133,81 @@ describe('callback data rejection', () => {
     expect(parseCallbackData('reminder:toggle:abc:notanumber')).toBeNull();
     expect(parseCallbackData('settings:tz:set:RTE%20ATTACK')).toBeNull();
     expect(parseCallbackData('person:view:id; DROP TABLE Person')).toBeNull();
+  });
+});
+
+describe('billing callback data', () => {
+  const paymentId = 'clx1234567890abcdefghijklm';
+
+  it('parses plans and payment methods', () => {
+    expect(parseCallbackData(planViewCallback())).toEqual({ kind: 'plan:view' });
+    expect(parseCallbackData(planBuyCallback('family', 'yearly'))).toEqual({
+      kind: 'plan:buy',
+      plan: 'family',
+      period: 'yearly',
+    });
+    expect(parseCallbackData(paymentCreateCallback('plus', 'monthly', 'zarinpal'))).toEqual({
+      kind: 'pay:create',
+      plan: 'plus',
+      period: 'monthly',
+      method: 'zarinpal',
+    });
+    expect(parseCallbackData(paymentSandboxCallback(paymentId))).toEqual({
+      kind: 'pay:sandbox',
+      paymentId,
+    });
+    expect(parseCallbackData(paymentReceiptCallback(paymentId))).toEqual({
+      kind: 'pay:receipt',
+      paymentId,
+    });
+    expect(parseCallbackData(paymentApproveCallback(paymentId))).toEqual({
+      kind: 'pay:approve',
+      paymentId,
+    });
+    expect(parseCallbackData(paymentRejectCallback(paymentId))).toEqual({
+      kind: 'pay:reject',
+      paymentId,
+    });
+  });
+
+  it('parses family and calendar actions', () => {
+    expect(parseCallbackData(familyInviteCallback())).toEqual({ kind: 'family:invite' });
+    expect(parseCallbackData(familyLeaveCallback())).toEqual({ kind: 'family:leave' });
+    expect(parseCallbackData(familyRemoveCallback(paymentId))).toEqual({
+      kind: 'family:remove',
+      memberId: paymentId,
+    });
+    expect(parseCallbackData(calendarExportCallback())).toEqual({ kind: 'calendar:export' });
+    expect(parseCallbackData(settingsCallback('subscription'))).toEqual({
+      kind: 'settings:subscription',
+    });
+  });
+
+  it('rejects an unknown plan, period or payment method', () => {
+    expect(parseCallbackData('plan:buy:gold:monthly')).toBeNull();
+    expect(parseCallbackData('plan:buy:plus:weekly')).toBeNull();
+    expect(parseCallbackData('pay:create:plus:monthly:bitcoin')).toBeNull();
+    expect(parseCallbackData('pay:sandbox')).toBeNull();
+  });
+
+  it('keeps every billing payload inside Telegram’s 64-byte limit', () => {
+    const payloads = [
+      planViewCallback(),
+      planBuyCallback('family', 'yearly'),
+      paymentCreateCallback('family', 'monthly', 'zarinpal'),
+      paymentSandboxCallback(paymentId),
+      paymentReceiptCallback(paymentId),
+      paymentApproveCallback(paymentId),
+      paymentRejectCallback(paymentId),
+      familyInviteCallback(),
+      familyLeaveCallback(),
+      familyRemoveCallback(paymentId),
+      calendarExportCallback(),
+    ];
+
+    for (const payload of payloads) {
+      expect(payload.length, payload).toBeLessThanOrEqual(64);
+      expect(parseCallbackData(payload), payload).not.toBeNull();
+    }
   });
 });

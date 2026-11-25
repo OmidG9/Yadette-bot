@@ -8,6 +8,7 @@ import type { PersonWithReminders } from '../../src/modules/people/person.types.
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
 import { FakeUserRepository, fakeUser } from '../helpers/fakes.js';
 import { isLeapYear, jalaliMonthLength } from '../../src/shared/utils/date.js';
+import { calendarText } from '../../src/bot/views/calendar.views.js';
 
 /** Azar 5 1405. */
 const NOW = new Date('2026-11-26T09:00:00.000Z');
@@ -165,7 +166,13 @@ describe('BirthdayService.getCalendarForUser', () => {
   });
 
   function add(name: string, month: number, day: number): Promise<PersonWithReminders> {
-    return people.create({ userId: user.id, name, birthMonth: month, birthDay: day, birthYear: null });
+    return people.create({
+      userId: user.id,
+      name,
+      birthMonth: month,
+      birthDay: day,
+      birthYear: null,
+    });
   }
 
   it('defaults to the owner current Jalali month', async () => {
@@ -181,7 +188,11 @@ describe('BirthdayService.getCalendarForUser', () => {
     await add('Ali', 1, 5);
     await add('Sara', 9, 6);
 
-    const january = await service.getCalendarForUser(user.id, { year: 1406, month: 1 }, { now: NOW });
+    const january = await service.getCalendarForUser(
+      user.id,
+      { year: 1406, month: 1 },
+      { now: NOW },
+    );
 
     expect(january!.month.days).toEqual([{ day: 5, names: ['Ali'] }]);
   });
@@ -197,5 +208,34 @@ describe('BirthdayService.getCalendarForUser', () => {
 
   it('returns null for a user that no longer exists', async () => {
     expect(await service.getCalendarForUser('ghost', undefined, { now: NOW })).toBeNull();
+  });
+});
+
+/**
+ * Telegram rejects any message over 4096 characters with a 400, which the user
+ * would see as a generic failure. A month with many birthdays is the one list
+ * that is not capped by design, so the renderer has to cap itself.
+ */
+describe('calendarText overflow', () => {
+  it('stays inside Telegram’s limit even for a crowded month', () => {
+    const names = Array.from(
+      { length: 30 },
+      (_unused, index) => `شخص شماره ${String(index)} با نام خانوادگی خیلی طولانی`,
+    );
+    const month = {
+      jalaliYear: 1405,
+      jalaliMonth: 7,
+      days: Array.from({ length: 30 }, (_unused, index) => ({
+        day: index + 1,
+        names,
+      })),
+      total: 30 * names.length,
+    };
+
+    const text = calendarText(month, 'fa');
+
+    expect(text.length).toBeLessThanOrEqual(4096);
+    expect(text).toContain('نفر دیگر');
+    expect(text).toContain('روز دیگر');
   });
 });

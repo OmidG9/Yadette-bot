@@ -46,6 +46,13 @@ export interface UserRepository {
    * notification logs and conversation state. Must be idempotent.
    */
   delete(id: string): Promise<void>;
-  /** Users with reminders globally enabled, used by the scheduler. */
+  /** Users with reminders globally enabled, used by diagnostics and tests. */
   findUsersWithRemindersEnabled(): Promise<Pick<UserRecord, 'id' | 'timezone' | 'language'>[]>;
+  /**
+   * Distinct timezones among users with reminders enabled.
+   *
+   * The scheduler evaluates due dates per timezone, so this is what lets it do
+   * a handful of queries per tick instead of one per user.
+   */
+  findReminderTimezones(): Promise<string[]>;
 }

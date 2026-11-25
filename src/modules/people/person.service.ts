@@ -1,5 +1,9 @@
-import { DEFAULT_REMINDER_DAYS, MAX_INTERESTS_PER_PERSON } from '../../shared/constants/index.js';
-import { NotFoundError, ValidationError } from '../../shared/errors/index.js';
+import {
+  ALLOWED_REMINDER_DAYS,
+  DEFAULT_REMINDER_DAYS,
+  MAX_INTERESTS_PER_PERSON,
+} from '../../shared/constants/index.js';
+import { NotFoundError, PlanLimitError, ValidationError } from '../../shared/errors/index.js';
 import { cleanName, cleanNotes, parseInterests } from '../../shared/utils/text.js';
 import { isValidBirthdayRule, type BirthdayRule } from '../birthdays/birthday.calc.js';
 import type {
@@ -27,8 +31,28 @@ export interface UpdatePersonRequest {
   notes?: string | null;
 }
 
+/**
+ * The one thing the people module needs from reminders: invalidating delivery
+ * history when a birthday date changes.
+ *
+ * A narrow interface rather than the whole `ReminderRepository` keeps the
+ * dependency honest — editing a name must not be able to touch a reminder.
+ */
+export interface DeliveryStateResetter {
+  resetDeliveryStateForPerson(personId: string, userId: string): Promise<void>;
+}
+
+/** A narrow view of the billing module, so people does not import payments. */
+export interface PersonLimitPolicy {
+  canAddPerson(userId: string, currentCount: number): Promise<boolean>;
+}
+
 export class PersonService {
-  constructor(private readonly people: PersonRepository) {}
+  constructor(
+    private readonly people: PersonRepository,
+    private readonly deliveryState?: DeliveryStateResetter,
+    private readonly limits?: PersonLimitPolicy,
+  ) {}
 
   /**
    * Creates a person together with their interests and default reminders.
@@ -52,7 +76,20 @@ export class PersonService {
       throw new ValidationError('Too many interests');
     }
 
-    const reminderDays = request.reminderDays ?? [...DEFAULT_REMINDER_DAYS];
+    // The flow schema already restricts offsets, but this is the service
+    // boundary: a duplicate would violate the unique constraint on insert and
+    // an unsupported offset would silently create a reminder nothing fires.
+    const reminderDays = [...new Set(request.reminderDays ?? DEFAULT_REMINDER_DAYS)];
+    if (!reminderDays.every((day) => (ALLOWED_REMINDER_DAYS as readonly number[]).includes(day))) {
+      throw new ValidationError('Unsupported reminder offset', { reminderDays });
+    }
+
+    if (this.limits) {
+      const currentCount = await this.people.countForUser(userId);
+      if (!(await this.limits.canAddPerson(userId, currentCount))) {
+        throw new PlanLimitError('Free plan person limit reached', { userId, currentCount });
+      }
+    }
 
     return this.people.create({
       userId,
@@ -117,9 +154,37 @@ export class PersonService {
     return this.update(userId, personId, { notes: cleanNotes(rawNotes) });
   }
 
-  async update(userId: string, personId: string, input: UpdatePersonRequest): Promise<PersonRecord> {
+  async update(
+    userId: string,
+    personId: string,
+    input: UpdatePersonRequest,
+  ): Promise<PersonRecord> {
     // Ensures ownership before writing, so a foreign personId is rejected.
-    await this.getForUser(userId, personId);
+    const current = await this.getForUser(userId, personId);
+
+    // The notification slot is (person, year, offset), not the date itself.
+    // Without this, editing Mehr 18 to Aban 2 would leave the old year's slots
+    // marked as handled and silently skip every reminder for the new date.
+    // Checked here rather than only in `updateBirthday` so every service path
+    // that touches the date invalidates the history. A no-op edit and a
+    // `birthYear`-only change leave the slots alone: they could otherwise
+    // re-open a reminder that was already sent today.
+    //
+    // Capture the comparison before the write: a repository is free to return
+    // the same object it will mutate (`FakePersonRepository` does), so reading
+    // `current` afterwards could see the new date and conclude nothing changed.
+    const dateChanged =
+      (input.birthMonth !== undefined && input.birthMonth !== current.birthMonth) ||
+      (input.birthDay !== undefined && input.birthDay !== current.birthDay);
+
+    // Invalidate *before* the write. If the write fails, the date is unchanged
+    // and the user can retry; if the invalidation fails after a successful
+    // write, the retry would see the new date as "current" and never clear the
+    // stale slots, silently suppressing every reminder for the new date.
+    if (dateChanged) {
+      await this.deliveryState?.resetDeliveryStateForPerson(personId, userId);
+    }
+
     return this.people.update(personId, userId, input);
   }
 
@@ -155,7 +220,11 @@ export class PersonService {
     return { person: await this.getForUser(userId, personId), added: fresh };
   }
 
-  async removeInterest(userId: string, personId: string, interestId: string): Promise<InterestRecord> {
+  async removeInterest(
+    userId: string,
+    personId: string,
+    interestId: string,
+  ): Promise<InterestRecord> {
     const person = await this.getForUser(userId, personId);
     const interest = person.interests.find((item) => item.id === interestId);
     if (!interest) throw new NotFoundError('Interest', { interestId });

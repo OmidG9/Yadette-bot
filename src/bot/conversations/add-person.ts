@@ -1,12 +1,9 @@
 import { z } from 'zod';
 import { t } from '../../shared/i18n/index.js';
 import type { Language } from '../../shared/i18n/index.js';
+import { featureFlags } from '../../config/feature-flags.js';
 import { cleanName, cleanNotes, parseInterests } from '../../shared/utils/text.js';
-import {
-  currentJalaliDate,
-  parseBirthDate,
-  toPersianDigits,
-} from '../../shared/utils/date.js';
+import { currentJalaliDate, parseBirthDate, toPersianDigits } from '../../shared/utils/date.js';
 import { ValidationError } from '../../shared/errors/index.js';
 import { escapeHtml } from '../../shared/utils/text.js';
 import {
@@ -16,8 +13,9 @@ import {
   MIN_BIRTH_YEAR_JALALI,
 } from '../../shared/constants/index.js';
 import type { AppContext } from '../context.js';
-import type { InlineKeyboard } from 'grammy';
+import { InlineKeyboard } from 'grammy';
 import { ackCallback, editOrSend, sendText, showMainMenu } from '../helpers.js';
+import { planViewCallback } from '../callbacks/data.js';
 import { flowNavKeyboard, pendingReminderKeyboard } from '../keyboards/reminder.js';
 import { interestPresetKeyboard, namePresetKeyboard } from '../keyboards/quick-pick.js';
 import {
@@ -75,12 +73,7 @@ const pickSchema = z.object({
   month: z.number().int().min(1).max(12).optional(),
   day: z.number().int().min(1).max(31).optional(),
   /** First year of the year page on screen, so paging back and forth works. */
-  page: z
-    .number()
-    .int()
-    .min(MIN_BIRTH_YEAR_JALALI)
-    .max(MAX_BIRTH_YEAR_JALALI)
-    .optional(),
+  page: z.number().int().min(MIN_BIRTH_YEAR_JALALI).max(MAX_BIRTH_YEAR_JALALI).optional(),
 });
 
 /** The questions the user walks through, in order. */
@@ -176,9 +169,10 @@ export function stepPrompt(step: Step, data: AddPersonData, lang: Language): str
     case 'birthday':
       // The picker owns the question; this is exactly its first screen, so a
       // «⏮ قبلی» back onto the birthday step lands somewhere usable.
-      return [birthdayPickerText({ screen: 'month', name: data.name }, lang), progress(step, lang)].join(
-        '\n\n',
-      );
+      return [
+        birthdayPickerText({ screen: 'month', name: data.name }, lang),
+        progress(step, lang),
+      ].join('\n\n');
     case 'interests':
       return [
         t('addPerson.askInterests', lang, { name, current: current(data.interests.join('، ')) }),
@@ -230,10 +224,7 @@ function stepKeyboard(step: Step, data: AddPersonData, lang: Language): InlineKe
       return interestPresetKeyboard(data.interests, lang);
     default: {
       const nav = STEP_NAV[step];
-      return flowNavKeyboard(
-        { canSkip: nav.skippable, canGoBack: nav.back !== undefined },
-        lang,
-      );
+      return flowNavKeyboard({ canSkip: nav.skippable, canGoBack: nav.back !== undefined }, lang);
     }
   }
 }
@@ -285,10 +276,7 @@ export async function renderBirthdayPicker(
   const today = currentJalaliDate(ctx.state.user.timezone);
 
   const text = [
-    birthdayPickerText(
-      { screen, name: data.name, month: pick.month, day: pick.day, error },
-      lang,
-    ),
+    birthdayPickerText({ screen, name: data.name, month: pick.month, day: pick.day, error }, lang),
     progress('birthday', lang),
   ].join('\n\n');
 
@@ -432,6 +420,19 @@ export async function applyBirthdayDate(
   state: FlowState,
   rule: { month: number; day: number; year: number | null },
 ): Promise<void> {
+  // A stale picker button (or a crafted callback) can still carry a future
+  // year. Refuse it here, which covers the picker and typed input alike.
+  const currentYear = currentJalaliDate(ctx.state.user.timezone).jy;
+  if (rule.year !== null && rule.year > currentYear) {
+    await renderBirthdayPicker(
+      ctx,
+      { name: collectedName(state) },
+      { month: rule.month, day: rule.day },
+      t('addPerson.invalidDate', ctx.state.lang),
+    );
+    return;
+  }
+
   const data: AddPersonData = {
     ...initialData(),
     ...partialData(state),
@@ -472,12 +473,30 @@ export async function acceptAddPersonStep(
 }
 
 /** Persists the collected data. Called by the `flow:person:save` callback. */
+async function paywallIfAtLimit(ctx: AppContext, services: Services): Promise<boolean> {
+  // A disabled payment feature must not trap free users at a limit with no
+  // upgrade path; the limit is re-applied when payments are switched back on.
+  if (!featureFlags.isEnabled('payments') || !services.plans) return false;
+
+  const count = await services.persons.countForUser(ctx.state.user.id);
+  if (await services.plans.canAddPerson(ctx.state.user.id, count)) return false;
+
+  await sendText(
+    ctx,
+    t('errors.planLimit', ctx.state.lang),
+    new InlineKeyboard().text(t('plans.upgrade', ctx.state.lang), planViewCallback()),
+  );
+  return true;
+}
+
 export async function completeAddPerson(
   ctx: AppContext,
   services: Services,
   store: FlowStore,
   state: FlowState,
 ): Promise<void> {
+  if (await paywallIfAtLimit(ctx, services)) return;
+
   const data = readAddPersonData(state);
 
   const person = await services.persons.create(ctx.state.user.id, {
@@ -502,7 +521,13 @@ export async function completeAddPerson(
 }
 
 /** Entry point for the `➕ افزودن شخص` button. */
-export async function startAddPerson(ctx: AppContext, store: FlowStore): Promise<void> {
+export async function startAddPerson(
+  ctx: AppContext,
+  store: FlowStore,
+  services?: Services,
+): Promise<void> {
+  if (services && (await paywallIfAtLimit(ctx, services))) return;
+
   const data = initialData();
   await showStep(ctx, 'name', data, store);
 
@@ -545,8 +570,12 @@ export function createAddPersonFlow(store: FlowStore): FlowDefinition {
       birthday: async (ctx, state, text) => {
         const lang = ctx.state.lang;
         const parsed = parseBirthDate(text);
+        const currentYear = currentJalaliDate(ctx.state.user.timezone).jy;
 
-        if (!parsed.ok) {
+        // A birth year in the future is not a birthday. The year grid no longer
+        // offers them, but typing one still has to be refused before it becomes
+        // a negative age on every later screen.
+        if (!parsed.ok || (parsed.year !== null && parsed.year > currentYear)) {
           // Back onto the picker rather than onto a bare error line: the user
           // keeps whatever they had already tapped, and the buttons are still
           // there. Typing is an alternative to the grid, not a separate mode.
@@ -598,4 +627,3 @@ export function createAddPersonFlow(store: FlowStore): FlowDefinition {
     },
   };
 }
-

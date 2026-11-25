@@ -81,6 +81,7 @@ src/
 | `pnpm test` | تست‌های یکتا (vitest) |
 | `pnpm test:integration` | تست‌های دیتابیسی (PostgreSQL واقعی) |
 | `pnpm test:all` | هر دو |
+| `pnpm load:test` | تست بار واقعی روی PostgreSQL (کاربران همزمان + انفجار یادآوری) |
 | `pnpm lint` / `pnpm format` | eslint / prettier |
 | `pnpm typecheck` | فقط بررسی تایپ |
 | `pnpm validate` | typecheck + lint + test + build |
@@ -110,6 +111,15 @@ createdb -U yadette yadette_test
 
 **Bot Flow:** `tests/bot/bot-flow.test.ts` آپدیت واقعی تلگرام را از `bot.handleUpdate` عبور می‌دهد (با fetch جعلی به‌جای شبکه)، پس مسیر واقعی از دکمه تا handler و دیتابیس تست می‌شود.
 
+**تست بار:** `scripts/load-test.ts` هزاران کاربر همزمان را از `/start` تا ذخیرهٔ شخص عبور می‌دهد و بعد دو worker یادآوری را همزمان روی یک دیتابیس واقعی اجرا می‌کند. نام دیتابیس باید به `_test` یا `_load` ختم شود، چون ابتدا همهٔ جدول‌ها خالی می‌شوند:
+
+```bash
+$env:DATABASE_URL="postgresql://yadette:yadette@localhost:5432/yadette_test?schema=public"
+pnpm load:test --users=10000 --concurrency=96
+```
+
+نتیجهٔ آخرین اجرا در [`docs/load-test-results.md`](docs/load-test-results.md) است.
+
 **در CI:** `.github/workflows/validate.yml` روی هر push و PR کل `pnpm validate:full` را با یک PostgreSQL سرویس اجرا می‌کند.
 
 ## نکته ویندوز
@@ -122,7 +132,26 @@ createdb -U yadette yadette_test
 | --- | --- |
 | [`docs/ROADMAP-STATUS.md`](docs/ROADMAP-STATUS.md) | وضعیت پیشرفت هر فاز، درصد پیشرفت، و کارهای باقی‌مانده |
 | [`docs/logging.md`](docs/logging.md) | سیاست لاگ: چه چیزی مجاز است، چه چیزی ممنوع، و الگوی استاندارد |
+| [`docs/BUGFIX-REPORT.md`](docs/BUGFIX-REPORT.md) | گزارش باگ‌های پیدا‌شده در تست بار و سخت‌گیرانه، علت ریشه‌ای و تست هر رفع |
+| [`docs/MONETIZATION-PLAN.md`](docs/MONETIZATION-PLAN.md) | پلن کسب درآمد: سه طرح Free/Plus/Family، affiliate و اقتصاد واحد |
+| [`docs/PAYMENTS-SETUP.md`](docs/PAYMENTS-SETUP.md) | راهنمای اتصال Sandbox، Telegram Stars، زرین‌پال، کارت‌به‌کارت و کریپتو |
+| [`docs/load-test-results.md`](docs/load-test-results.md) | آخرین نتیجهٔ تست بار ۱۰٬۰۰۰ کاربر روی PostgreSQL واقعی |
 | [`Prompts/Yadette — Product Roadmap & Development Phases.md`](Prompts/Yadette%20%E2%80%94%20Product%20Roadmap%20%26%20Development%20Phases.md) | نقشه راه اصلی محصول (P0 تا P11) |
+
+## طرح‌ها و پرداخت
+
+سه طرح وجود دارد:
+
+- **Free:** تا ۱۰ نفر، یادآوری تلگرام.
+- **Plus:** افراد نامحدود + خروجی `.ics` برای تقویم گوشی با آلارم (۷ روز قبل، ۱ روز قبل، صبح تولد).
+- **Family:** تا ۵ حساب با یک پرداخت و لینک دعوت.
+
+پیش‌فرض `PAYMENTS_MODE=sandbox` است؛ یعنی هیچ پول واقعی جابه‌جا نمی‌شود و همهٔ روش‌ها با دکمهٔ «تأیید پرداخت آزمایشی» قابل تست‌اند. برای اتصال واقعی Telegram Stars، زرین‌پال، کارت‌به‌کارت و کریپتو، [`docs/PAYMENTS-SETUP.md`](docs/PAYMENTS-SETUP.md) را بخوان.
+
+```bash
+/plans          # طرح‌ها و پرداخت
+/payments       # صف پرداخت دستی، فقط برای ADMIN_TELEGRAM_IDS
+```
 
 ## فاز بعد
 

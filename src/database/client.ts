@@ -5,10 +5,16 @@ import { logger } from '../shared/logger/index.js';
 /**
  * Single Prisma client for the whole process.
  * Yadette is a modular monolith, so one connection pool is enough.
+ *
+ * Query-level error logging is deliberately off outside debug: a duplicate
+ * notification claim is expected (it is how two workers agree on a winner) and
+ * Prisma prints the constraint violation before our code handles it. App-level
+ * logging already records unexpected database failures with their context.
  */
-export const prisma = new PrismaClient({
-  log: env.LOG_LEVEL === 'debug' ? ['warn', 'error'] : ['error'],
-});
+const queryLog: Array<'warn' | 'error'> =
+  env.LOG_LEVEL === 'debug' || env.LOG_LEVEL === 'trace' ? ['warn', 'error'] : [];
+
+export const prisma = new PrismaClient({ log: queryLog });
 
 prisma.$on('error', (event) => {
   logger.error({ event: 'prisma.error', target: event.target }, 'prisma error');

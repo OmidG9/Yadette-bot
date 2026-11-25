@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ageOnBirthday,
+  dueTargetsFor,
   isValidBirthdayRule,
   nextOccurrence,
   occurrenceInJalaliYear,
@@ -54,7 +55,11 @@ describe('occurrenceInJalaliYear', () => {
   });
 
   it('converts to the Gregorian calendar', () => {
-    expect(occurrenceInJalaliYear(rule(7, 18), 1405).civil).toEqual({ year: 2026, month: 10, day: 10 });
+    expect(occurrenceInJalaliYear(rule(7, 18), 1405).civil).toEqual({
+      year: 2026,
+      month: 10,
+      day: 10,
+    });
   });
 });
 
@@ -165,8 +170,79 @@ describe('reminder offsets across the Esfand boundary', () => {
     ] as const) {
       // The day after the due date must not match again, or two ticks would
       // claim the same slot.
-      expect(resolveDueOccurrence(newYear, subtractJalaliDays(expected, -1), daysBefore)).toBeNull();
+      expect(
+        resolveDueOccurrence(newYear, subtractJalaliDays(expected, -1), daysBefore),
+      ).toBeNull();
     }
+  });
+});
+
+/**
+ * `dueTargetsFor` is the scheduler's inverted query: instead of resolving every
+ * person's next occurrence, it says which month/day/offset triples can be due
+ * today. It has to agree with `resolveDueOccurrence` exactly, or the scheduler
+ * would ask the database for the wrong rows.
+ */
+describe('dueTargetsFor', () => {
+  const offsets = [7, 3, 1, 0] as const;
+
+  it('agrees with resolveDueOccurrence for every day of a common year', () => {
+    const start = j(1405, 1, 1);
+
+    for (let index = 0; index < 365; index += 1) {
+      const today = subtractJalaliDays(start, -index);
+
+      for (const target of dueTargetsFor(today, offsets)) {
+        // A target may cover both stored spellings of Esfand 30/29.
+        for (const birthDay of target.birthDays) {
+          const occurrence = resolveDueOccurrence(
+            rule(target.month, birthDay),
+            today,
+            target.daysBefore,
+          );
+
+          expect(
+            occurrence,
+            `${today.jy}/${today.jm}/${today.jd} ${target.daysBefore}`,
+          ).not.toBeNull();
+          expect(occurrence!.jalaliYear).toBe(target.birthdayYear);
+          expect(occurrence!.jalali).toEqual({
+            jy: target.birthdayYear,
+            jm: target.month,
+            jd: target.day,
+          });
+        }
+      }
+    }
+  });
+
+  it('matches Esfand 30 on Esfand 29 in a common year', () => {
+    const today = subtractJalaliDays(j(1404, 12, 29), 3);
+    const target = dueTargetsFor(today, [3]).find(
+      (item) => item.month === 12 && item.day === 29 && item.daysBefore === 3,
+    );
+
+    expect(target?.birthdayYear).toBe(1404);
+    expect(target?.birthDays).toEqual([29, 30]);
+    expect(resolveDueOccurrence(rule(12, 30), today, 3)?.jalali).toEqual(j(1404, 12, 29));
+  });
+
+  it('does not merge Esfand 29 and 30 in a leap year', () => {
+    const today = subtractJalaliDays(j(1403, 12, 30), 1);
+    const target = dueTargetsFor(today, [1]).find(
+      (item) => item.month === 12 && item.day === 30 && item.daysBefore === 1,
+    );
+
+    expect(target?.birthdayYear).toBe(1403);
+    expect(target?.birthDays).toEqual([30]);
+  });
+
+  it('deduplicates identical targets from different offsets', () => {
+    // Offsets 0 and 7 cannot land on the same birthday from one "today", but a
+    // duplicate list must still not produce two SQL branches for one row.
+    const targets = dueTargetsFor(j(1405, 7, 18), offsets);
+    const keys = targets.map((item) => `${item.month}:${item.day}:${item.daysBefore}`);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });
 

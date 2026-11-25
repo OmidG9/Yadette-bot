@@ -1,5 +1,6 @@
 import type { AppContext } from '../context.js';
 import { showMainMenu, sendText } from '../helpers.js';
+import { mainMenuKeyboard } from '../keyboards/main.js';
 import { welcomeText } from '../views/menu.views.js';
 import { dashboardText } from '../views/dashboard.views.js';
 import { welcomeKeyboard, START_ADD_PAYLOAD } from '../keyboards/start.js';
@@ -30,7 +31,29 @@ export async function handleStart(ctx: AppContext, deps: StartDeps): Promise<voi
   const user = ctx.state.user;
 
   if (ctx.match === START_ADD_PAYLOAD) {
-    await startAddPerson(ctx, deps.flowStore);
+    await startAddPerson(ctx, deps.flowStore, deps.services);
+    return;
+  }
+
+  if (typeof ctx.match === 'string' && ctx.match.startsWith('family_')) {
+    if (!featureFlags.isEnabled('payments')) {
+      await sendText(ctx, t('errors.invalidInput', lang), mainMenuKeyboard(lang));
+      return;
+    }
+    const result = await deps.services.plans.joinFamily(
+      user.id,
+      ctx.match.slice('family_'.length),
+    );
+    const text = result.ok
+      ? t('family.joined', lang)
+      : result.reason === 'full'
+        ? t('family.full', lang)
+        : result.reason === 'own_plan'
+          ? t('family.ownPlan', lang)
+          : result.reason === 'owner'
+            ? t('family.ownerCannotLeave', lang)
+            : t('family.invalid', lang);
+    await sendText(ctx, text, mainMenuKeyboard(lang));
     return;
   }
 

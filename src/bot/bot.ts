@@ -1,6 +1,7 @@
 import { Bot, GrammyError, HttpError } from 'grammy';
 import type { ApiClientOptions } from 'grammy';
 import { t } from '../shared/i18n/index.js';
+import { featureFlags } from '../config/feature-flags.js';
 import { logger } from '../shared/logger/index.js';
 import { toError } from '../shared/errors/index.js';
 import { AppContext } from './context.js';
@@ -12,6 +13,7 @@ import { createAddPersonFlow, startAddPerson } from './conversations/add-person.
 import { createEditPersonFlow } from './conversations/edit-person.js';
 import { createAddInterestFlow } from './conversations/add-interest.js';
 import { createSearchFlow } from './conversations/search.js';
+import { createPaymentReceiptFlow } from './conversations/payment-receipt.js';
 import { handleStart } from './commands/start.js';
 import { handleCancel } from './commands/cancel.js';
 import { mainMenuLabels, mainMenuKeyboard } from './keyboards/main.js';
@@ -27,6 +29,14 @@ import { handlePersonCallback } from './callbacks/person.callbacks.js';
 import { handleFlowCallback, handleInterestDelete } from './callbacks/flow.callbacks.js';
 import { handleReminderToggle } from './callbacks/reminder.callbacks.js';
 import { handleSnoozeCallback } from './callbacks/snooze.callbacks.js';
+import {
+  handleBillingCallback,
+  isAdminTelegramId,
+  showPlans,
+} from './callbacks/billing.callbacks.js';
+import { adminPaymentKeyboard, plansKeyboard } from './keyboards/billing.js';
+import { paymentAdminText, paymentSuccessText } from './views/billing.views.js';
+import { PLAN_OFFERS } from '../modules/billing/plan.catalog.js';
 import { settingsText } from './views/settings.views.js';
 import { helpText, aboutText } from './views/menu.views.js';
 import { ackCallback, editOrSend, sendText } from './helpers.js';
@@ -53,6 +63,7 @@ export function createBot({ token, services, flowStore, client }: CreateBotDeps)
     createEditPersonFlow(services, flowStore),
     createAddInterestFlow(services, flowStore),
     createSearchFlow(flowStore, services),
+    createPaymentReceiptFlow(services, flowStore),
   ];
 
   bot.use(errorHandler());
@@ -62,6 +73,7 @@ export function createBot({ token, services, flowStore, client }: CreateBotDeps)
   registerCommands(bot, services, flowStore);
   registerMenuButtons(bot, services, flowStore);
   registerCallbackHandler(bot, services, flowStore);
+  registerPaymentHandlers(bot, services);
   registerFallbacks(bot);
   registerCatch(bot);
 
@@ -69,16 +81,58 @@ export function createBot({ token, services, flowStore, client }: CreateBotDeps)
 }
 
 function registerCommands(bot: Bot<AppContext>, services: Services, flowStore: FlowStore): void {
+  // Every command is an escape hatch, not an answer to the open question.
+  // `/start` in the middle of add-person used to leave the flow armed, so the
+  // next typed message was still eaten as an answer.
+  const leaveFlow = async (ctx: AppContext): Promise<void> => {
+    await flowStore.clear(ctx.state.user.id);
+  };
+
   bot.command('start', async (ctx) => {
+    await leaveFlow(ctx);
     await handleStart(ctx, { services, flowStore });
   });
 
   bot.command('help', async (ctx) => {
+    await leaveFlow(ctx);
     await sendText(ctx, helpText(ctx.state.lang), mainMenuKeyboard(ctx.state.lang));
   });
 
   bot.command('about', async (ctx) => {
+    await leaveFlow(ctx);
     await sendText(ctx, aboutText(ctx.state.lang), mainMenuKeyboard(ctx.state.lang));
+  });
+
+  bot.command('plans', async (ctx) => {
+    if (!featureFlags.isEnabled('payments')) {
+      await sendText(ctx, t('errors.invalidInput', ctx.state.lang));
+      return;
+    }
+    await leaveFlow(ctx);
+    await showPlans(ctx, services);
+  });
+
+  // Visible only to admins; a non-admin gets a polite refusal, not the queue.
+  bot.command('payments', async (ctx) => {
+    if (!isAdminTelegramId(ctx.from?.id)) {
+      await sendText(ctx, t('payment.adminOnly', ctx.state.lang));
+      return;
+    }
+
+    await flowStore.clear(ctx.state.user.id);
+    const pending = await services.payments.listPendingManual(20);
+    if (pending.length === 0) {
+      await sendText(ctx, t('payment.noPending', ctx.state.lang));
+      return;
+    }
+
+    for (const payment of pending) {
+      await sendText(
+        ctx,
+        paymentAdminText(payment, ctx.state.lang),
+        adminPaymentKeyboard(payment.id, ctx.state.lang),
+      );
+    }
   });
 }
 
@@ -90,7 +144,7 @@ function registerMenuButtons(bot: Bot<AppContext>, services: Services, flowStore
     const pressed = typeof ctx.match === 'string' ? ctx.match : (ctx.match[0] ?? '');
 
     if (pressed === t('menu.addPerson', lang)) {
-      await startAddPerson(ctx, flowStore);
+      await startAddPerson(ctx, flowStore, services);
       return;
     }
 
@@ -120,7 +174,11 @@ function registerMenuButtons(bot: Bot<AppContext>, services: Services, flowStore
   });
 }
 
-function registerCallbackHandler(bot: Bot<AppContext>, services: Services, flowStore: FlowStore): void {
+function registerCallbackHandler(
+  bot: Bot<AppContext>,
+  services: Services,
+  flowStore: FlowStore,
+): void {
   bot.on('callback_query', async (ctx) => {
     const data = parseCallbackData(ctx.callbackQuery.data);
 
@@ -142,16 +200,43 @@ function registerCallbackHandler(bot: Bot<AppContext>, services: Services, flowS
   });
 }
 
+/** Callback kinds that are answers *inside* the open conversation. */
+function keepsConversation(kind: string): boolean {
+  return (
+    kind.startsWith('bd:') ||
+    kind.startsWith('qp:') ||
+    kind === 'reminder:pending' ||
+    kind === 'reminder:defaults' ||
+    kind.startsWith('flow:person:')
+  );
+}
+
 async function dispatchCallback(
   ctx: AppContext,
   data: NonNullable<ReturnType<typeof parseCallbackData>>,
   services: Services,
   flowStore: FlowStore,
 ): Promise<boolean> {
+  // Any button that is not an answer inside the current flow leaves it. This
+  // used to be handled per handler, which meant one forgotten branch let an old
+  // button swallow the user's next message as a flow answer.
+  if (!keepsConversation(data.kind)) {
+    await flowStore.clear(ctx.state.user.id);
+  }
+
   const deps = { services, flowStore, health: services.health };
 
   if (data.kind.startsWith('nav:')) {
     return handleNavCallback(ctx, data.kind.slice(4), deps);
+  }
+
+  if (
+    data.kind.startsWith('plan:') ||
+    data.kind.startsWith('pay:') ||
+    data.kind.startsWith('family:') ||
+    data.kind === 'calendar:export'
+  ) {
+    return handleBillingCallback(ctx, data, { services, flowStore });
   }
 
   // `person:edit` and `person:edit:<field>` must be matched before the
@@ -192,6 +277,50 @@ async function dispatchCallback(
   }
 
   return handleFlowCallback(ctx, data, { services, store: flowStore });
+}
+
+/**
+ * Telegram Stars is a two-event payment flow: approve the pre-checkout, then
+ * activate only after `successful_payment`. The invoice payload is our own
+ * payment id, never a Telegram-controlled value.
+ */
+function registerPaymentHandlers(bot: Bot<AppContext>, services: Services): void {
+  bot.on('pre_checkout_query', async (ctx) => {
+    const payment = await services.payments.findPayment(
+      ctx.preCheckoutQuery.invoice_payload,
+    );
+    if (!payment || payment.status !== 'pending' || payment.method !== 'stars') {
+      await ctx.answerPreCheckoutQuery(false, {
+        error_message: t('payment.notPending', ctx.state.lang),
+      });
+      return;
+    }
+    await ctx.answerPreCheckoutQuery(true);
+  });
+
+  bot.on('message:successful_payment', async (ctx) => {
+    const successful = ctx.message.successful_payment;
+    const result = await services.payments.completeStars(
+      successful.invoice_payload,
+      successful.telegram_payment_charge_id,
+    );
+
+    if (!result) {
+      await sendText(ctx, t('payment.alreadyPaid', ctx.state.lang));
+      return;
+    }
+
+    const entitlements = await services.plans.getEntitlements(ctx.state.user.id);
+    await sendText(
+      ctx,
+      paymentSuccessText(
+        result.subscription.plan,
+        result.subscription.currentPeriodEnd,
+        ctx.state.lang,
+      ),
+      plansKeyboard(entitlements, PLAN_OFFERS, ctx.state.lang),
+    );
+  });
 }
 
 /** Anything not understood ends up here, with the main menu restored. */

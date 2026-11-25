@@ -2,11 +2,26 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ReminderService, reminderLabel } from '../../src/modules/reminders/reminder.service.js';
 import { RETRY_MAX_ATTEMPTS } from '../../src/modules/reminders/retry.js';
 import { ValidationError } from '../../src/shared/errors/index.js';
+import type { DueReminderCandidate } from '../../src/modules/reminders/reminder.types.js';
+import type { DueTarget } from '../../src/modules/birthdays/birthday.calc.js';
 import { FakeReminderRepository, FakeUserRepository, fakeUser } from '../helpers/fakes.js';
 
 function only<T>(items: T[]): T {
   expect(items).toHaveLength(1);
   return items[0]!;
+}
+
+/** Counts scheduler queries, so the scale property is asserted, not assumed. */
+class CountingReminderRepository extends FakeReminderRepository {
+  candidateQueries = 0;
+
+  override async findDueCandidates(
+    timezone: string,
+    targets: readonly DueTarget[],
+  ): Promise<DueReminderCandidate[]> {
+    this.candidateQueries += 1;
+    return super.findDueCandidates(timezone, targets);
+  }
 }
 
 const person = {
@@ -70,6 +85,8 @@ describe('ReminderService.findDueNotifications', () => {
     reminders = new FakeReminderRepository();
     reminders.seed({ ...person, userId: 'tehran' });
     reminders.seed({ ...person, id: 'person2', userId: 'utc' });
+    reminders.setUserTimezone('tehran', 'Asia/Tehran');
+    reminders.setUserTimezone('utc', 'UTC');
     service = new ReminderService(reminders, users);
 
     const due = await service.findDueNotifications(instant);
@@ -116,7 +133,12 @@ describe('ReminderService.findDueNotifications', () => {
     const claimed = await service.claim(only(await service.findDueNotifications(birthday)));
     expect(claimed).not.toBeNull();
 
-    const failure = await service.handleFailure(claimed!.log.id, claimed!.log.attempts, 'telegram 502', birthday);
+    const failure = await service.handleFailure(
+      claimed!.log.id,
+      claimed!.log.attempts,
+      'telegram 502',
+      birthday,
+    );
     expect(failure.retrying).toBe(true);
 
     // Not due any more: the moment has passed and re-running would double-send.
@@ -147,15 +169,52 @@ describe('ReminderService.findDueNotifications', () => {
     const birthdayReminder = all.find((item) => item.daysBefore === 0)!;
     await reminders.setEnabled(birthdayReminder.id, person.id, person.userId, false);
 
-    expect(await service.findDueNotifications(new Date('2026-10-10T06:00:00.000Z'))).toHaveLength(0);
+    expect(await service.findDueNotifications(new Date('2026-10-10T06:00:00.000Z'))).toHaveLength(
+      0,
+    );
     // Other offsets keep working on their own days.
-    expect(await service.findDueNotifications(new Date('2026-10-03T06:00:00.000Z'))).toHaveLength(1);
+    expect(await service.findDueNotifications(new Date('2026-10-03T06:00:00.000Z'))).toHaveLength(
+      1,
+    );
   });
 
   it('sorts the closest birthday first', async () => {
     const due = await service.findDueNotifications(new Date('2026-10-03T06:00:00.000Z'));
     const days = due.map((item) => item.occurrence.daysUntil);
     expect([...days].sort((a, b) => a - b)).toEqual(days);
+  });
+
+  /**
+   * The old implementation ran three queries per user on every tick. This is
+   * the scale property that matters: the same timezone is one candidate query,
+   * regardless of how many users live in it.
+   */
+  it('does one fresh query per timezone, not per user', async () => {
+    const counting = new CountingReminderRepository();
+    const manyUsers = Array.from({ length: 50 }, (_unused, index) =>
+      fakeUser({ id: `user${index}`, telegramId: `900000${index}` }),
+    );
+
+    for (let index = 0; index < manyUsers.length; index += 1) {
+      counting.seed({
+        ...person,
+        id: `person${index}`,
+        userId: `user${index}`,
+      });
+    }
+
+    const svc = new ReminderService(counting, new FakeUserRepository(manyUsers));
+    const due = await svc.findDueNotifications(new Date('2026-10-10T06:00:00.000Z'));
+
+    expect(due).toHaveLength(50);
+    expect(counting.candidateQueries).toBe(1);
+  });
+
+  it('does not report a birthday for a soft-deleted person', async () => {
+    reminders.setPersonDeletedAt(person.id);
+    expect(await service.findDueNotifications(new Date('2026-10-10T06:00:00.000Z'))).toHaveLength(
+      0,
+    );
   });
 });
 
@@ -312,7 +371,12 @@ describe('ReminderService notification claims', () => {
     const claim = await service.claim(due);
     expect(claim).not.toBeNull();
 
-    await service.handleFailure(claim!.log.id, claim!.log.attempts, 'telegram 502', new Date('2026-10-10T06:00:00.000Z'));
+    await service.handleFailure(
+      claim!.log.id,
+      claim!.log.attempts,
+      'telegram 502',
+      new Date('2026-10-10T06:00:00.000Z'),
+    );
 
     expect(await service.wasSent(due)).toBe(false);
     expect(await service.claim(due)).toBeNull();
@@ -325,7 +389,12 @@ describe('ReminderService notification claims', () => {
     const claim = await service.claim(due);
     expect(claim).not.toBeNull();
 
-    const outcome = await service.handleFailure(claim!.log.id, RETRY_MAX_ATTEMPTS, 'telegram 502', now);
+    const outcome = await service.handleFailure(
+      claim!.log.id,
+      RETRY_MAX_ATTEMPTS,
+      'telegram 502',
+      now,
+    );
     expect(outcome.retrying).toBe(false);
     expect(outcome.nextAttemptAt).toBeNull();
 
@@ -355,6 +424,92 @@ describe('ReminderService notification claims', () => {
     const nextDue = only(nextYear.filter((item) => item.daysBefore === 0));
     expect(nextDue.occurrence.jalaliYear).toBe(1406);
     expect(await service.claim(nextDue)).not.toBeNull();
+  });
+});
+
+/**
+ * A retry is a promise to send later, not a licence to send after the user
+ * revoked it. These all protect the same thing: a pending delivery must be
+ * closed when its target no longer exists or the user turned it off.
+ */
+describe('ReminderService retry/snooze terminal states', () => {
+  const birthday = new Date('2026-10-10T06:00:00.000Z');
+  const later = new Date(birthday.getTime() + 10 * 60_000);
+  let reminders: FakeReminderRepository;
+  let users: FakeUserRepository;
+  let service: ReminderService;
+
+  beforeEach(() => {
+    reminders = new FakeReminderRepository();
+    users = new FakeUserRepository([fakeUser()]);
+    reminders.seed(person);
+    service = new ReminderService(reminders, users);
+  });
+
+  async function pendingRetry(): Promise<string> {
+    const due = only(await service.findDueNotifications(birthday));
+    const claimed = await service.claim(due);
+    await service.handleFailure(claimed!.log.id, claimed!.log.attempts, 'telegram 502', birthday);
+    return claimed!.log.id;
+  }
+
+  it('closes a retry after the person was soft-deleted', async () => {
+    const logId = await pendingRetry();
+    reminders.setPersonDeletedAt(person.id);
+
+    expect(await service.findDueRetries(later)).toHaveLength(0);
+    expect((await reminders.findLog('user1', person.id, 1405, 0))?.status).toBe('failed');
+    expect(logId).toBeTruthy();
+  });
+
+  it('closes a retry after the specific offset was disabled', async () => {
+    await pendingRetry();
+    const birthdayReminder = (await reminders.findForPerson(person.id, 'user1')).find(
+      (item) => item.daysBefore === 0,
+    )!;
+    await reminders.setEnabled(birthdayReminder.id, person.id, 'user1', false);
+
+    expect(await service.findDueRetries(later)).toHaveLength(0);
+    expect((await reminders.findLog('user1', person.id, 1405, 0))?.status).toBe('failed');
+  });
+
+  it('closes a retry after the user disabled reminders globally', async () => {
+    await pendingRetry();
+    users.setReminderEnabled('user1', false);
+
+    expect(await service.findDueRetries(later)).toHaveLength(0);
+    expect((await reminders.findLog('user1', person.id, 1405, 0))?.status).toBe('failed');
+  });
+
+  it('closes a due snooze after the person was deleted', async () => {
+    const snooze = await service.snooze({
+      userId: 'user1',
+      personId: person.id,
+      birthdayYear: 1405,
+      daysBefore: 0,
+      days: 1,
+      now: new Date(birthday.getTime() - 2 * 86_400_000),
+    });
+    reminders.setPersonDeletedAt(person.id);
+
+    expect(await service.findDueSnoozes(birthday)).toHaveLength(0);
+    expect((await reminders.findSnooze('user1', person.id, 1405, 0))?.status).toBe('failed');
+    expect(snooze.id).toBeTruthy();
+  });
+
+  it('closes a due snooze after reminders were turned off', async () => {
+    await service.snooze({
+      userId: 'user1',
+      personId: person.id,
+      birthdayYear: 1405,
+      daysBefore: 0,
+      days: 1,
+      now: new Date(birthday.getTime() - 2 * 86_400_000),
+    });
+    users.setReminderEnabled('user1', false);
+
+    expect(await service.findDueSnoozes(birthday)).toHaveLength(0);
+    expect((await reminders.findSnooze('user1', person.id, 1405, 0))?.status).toBe('failed');
   });
 });
 

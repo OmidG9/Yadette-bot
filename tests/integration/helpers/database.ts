@@ -27,6 +27,10 @@ export async function disconnectTestDatabase(): Promise<void> {
 
 /** Tables in dependency-safe order; `CASCADE` makes the order irrelevant. */
 const TABLES = [
+  'Payment',
+  'FamilyMembership',
+  'Subscription',
+  'Snooze',
   'NotificationLog',
   'Reminder',
   'Interest',

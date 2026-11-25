@@ -151,7 +151,7 @@ export function createEditPersonFlow(services: Services, store: FlowStore): Flow
         if (!parsed.ok || (parsed.year !== null && parsed.year > currentYear)) {
           await editOrSend(
             ctx,
-            t('addPerson.invalidDate', lang),
+            t(parsed.ok ? 'edit.futureYear' : 'edit.invalidDate', lang),
             cancelKeyboard(navCallback('menu'), lang),
           );
           return {};

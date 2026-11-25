@@ -45,11 +45,7 @@ export function birthdayPickerText(input: PickerTextInput, lang: Language): stri
       parts.push(t('picker.askMonth', lang));
       break;
     case 'day':
-      parts.push(
-        t('picker.askDay', lang, { month: monthName(input.month as number) }),
-        '',
-        t('picker.typeHint', lang),
-      );
+      parts.push(t('picker.askDay', lang, { month: monthName(input.month as number) }));
       break;
     case 'year':
       parts.push(
@@ -61,9 +57,14 @@ export function birthdayPickerText(input: PickerTextInput, lang: Language): stri
       break;
   }
 
-  // An invalid typed date always lands back on the month screen, so an error
-  // rendered only on the year screen used to be invisible: the picker silently
-  // reset with no explanation. Every screen can carry the error now.
+  // Typing a date works on every screen, and an alternative the user cannot see
+  // is an alternative that does not exist. Kept in the same place on all three
+  // screens so it never looks like it belongs to only one of them.
+  parts.push('', t('picker.typeHint', lang));
+
+  // A bad day, a future year and an unparseable typed date can each leave the
+  // picker on a different screen, so the error is appended wherever the picker
+  // happens to be instead of being tied to one screen.
   if (input.error) parts.push('', input.error);
 
   return parts.join('\n');

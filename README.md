@@ -126,6 +126,35 @@ pnpm load:test --users=10000 --concurrency=96
 
 `pnpm build` یک `prisma generate` اجرا می‌کند که باید فایل `query_engine-*.dll.node` را جابه‌جا کند. اگر `pnpm dev` هم‌زمان در حال اجرا باشد، ویندوز فایل را قفل نگه می‌دارد و بیلد با `EPERM ... rename` شکست می‌خورد. راه‌حل: `pnpm dev` را متوقف کن، بعد `pnpm build` را اجرا کن.
 
+## اگر migration یا استارت نشد
+
+1. اول مطمئن شو PostgreSQL روی پورت `5432` در حال اجراست:
+   ```powershell
+   Get-Service postgresql-x64-18
+   Test-NetConnection 127.0.0.1 -Port 5432
+   ```
+2. migrationها را غیرتعاملی اعمال کن:
+   ```bash
+   pnpm db:migrate:deploy
+   pnpm prisma migrate status
+   ```
+3. اگر `EPERM ... query_engine` دیدی، یعنی `pnpm dev` فایل Prisma را قفل کرده است. اول dev را ببند، بعد migrate/build را بزن و دوباره `pnpm dev` را اجرا کن.
+4. اگر از Docker استفاده می‌کنی، به‌جای Postgres محلی:
+   ```bash
+   docker compose up -d db
+   pnpm db:migrate:deploy
+   pnpm dev
+   ```
+
+بررسی سریع سلامت بدون تلگرام:
+
+```bash
+pnpm build
+node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.emit('SIGTERM'), 8000);"
+```
+
+باید `db.connected`، `bot.initialized`، `polling started` و در پایان `db.disconnected` را ببینی.
+
 ## مستندات
 
 | فایل | محتوا |

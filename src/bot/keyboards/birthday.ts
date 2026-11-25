@@ -40,7 +40,7 @@ export interface BirthdayPick {
 const MONTH_COLUMNS = 3;
 /** Seven days per row, the layout every calendar app uses. */
 const DAY_COLUMNS = 7;
-/** Four years per row, so a year fits next to its age on the same row. */
+/** Four years per row: a four-digit year has room to breathe on a phone. */
 const YEAR_COLUMNS = 4;
 
 /** The screen implied by what has been chosen so far. */
@@ -105,8 +105,14 @@ export function birthYearPage(pageStart: number): number[] {
   return years;
 }
 
-/** The page whose range starts at or before `year`. */
-function pageStartFor(year: number): number {
+/**
+ * The page whose range starts at or before `year`.
+ *
+ * Exported so a screen that already knows the birth year (for example, after
+ * walking back from the interests step) can open the grid on the page that
+ * actually contains it instead of the default page.
+ */
+export function birthYearPageFor(year: number): number {
   const starts = birthYearPageStarts();
   let page = starts[0] ?? MIN_BIRTH_YEAR_JALALI;
 
@@ -125,7 +131,7 @@ function pageStartFor(year: number): number {
  * taps of paging and only an unusually old or young person has to move.
  */
 export function defaultBirthYearPage(todayYear: number): number {
-  return pageStartFor(
+  return birthYearPageFor(
     Math.min(Math.max(todayYear - 25, MIN_BIRTH_YEAR_JALALI), MAX_BIRTH_YEAR_JALALI),
   );
 }
@@ -176,9 +182,9 @@ export function birthdayDayKeyboard(month: number, lang: Language = 'fa'): Inlin
 /**
  * Screen 3 of 3: the birth year, paged.
  *
- * Each button carries the age it would produce, because the hard part of picking
- * a Jalali year is knowing which number is "my" year. A year older than the user
- * themselves has no meaningful age, so it is rendered as the bare year.
+ * Every button is the bare Jalali year: a button is a date, not a statement
+ * about how old somebody is. Deriving an age from it would also break for a
+ * person older than the 120-year guard and turn a simple grid into arithmetic.
  */
 export function birthdayYearKeyboard(
   pageStart: number,
@@ -188,21 +194,13 @@ export function birthdayYearKeyboard(
   // Nobody is born in the future. A forged page beyond the current year is
   // clamped to the page that *contains* the current year (the nearest-start
   // helper would pick the following page when the year sits in the first half
-  // of its page) instead of rendering years whose "age" is negative.
-  const currentPageStart = pageStartFor(todayYear);
+  // of its page) instead of rendering years that cannot be a birth year.
+  const currentPageStart = birthYearPageFor(todayYear);
   const start = Math.min(clampBirthYearPage(pageStart), currentPageStart);
 
   const buttons: KeypadButton[] = birthYearPage(start)
     .filter((year) => year <= todayYear)
-    .map((year) => {
-      const age = todayYear - year;
-      const year_ = toPersianDigits(year);
-      if (age > 120) return { label: year_, data: birthdayYearCallback(year) };
-      return {
-        label: `${year_}\n${toPersianDigits(age)} ${t('picker.ageUnit', lang)}`,
-        data: birthdayYearCallback(year),
-      };
-    });
+    .map((year) => ({ label: toPersianDigits(year), data: birthdayYearCallback(year) }));
 
   const nav = new InlineKeyboard();
 

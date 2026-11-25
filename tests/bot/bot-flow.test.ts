@@ -27,6 +27,7 @@ import type { Services } from '../../src/container.js';
 import {
   calendarExportCallback,
   calendarMonthCallback,
+  flowBackCallback,
   navCallback,
   parseCallbackData,
   paymentCreateCallback,
@@ -733,9 +734,118 @@ describe('a birth year that has not happened yet', () => {
     await bot.handleUpdate(messageUpdate('سارا'));
     await bot.handleUpdate(messageUpdate('۱۸ مهر ۱۵۰۰'));
 
-    expect(telegram.lastText()).toContain(t('addPerson.invalidDate', 'fa'));
+    expect(telegram.lastText()).toContain(t('picker.futureYear', 'fa'));
     expect(flowStore.peek('user1')?.step).toBe('birthday');
     expect(telegram.lastButtons().length).toBeGreaterThan(0);
+
+    // The year grid must be backed by the same 18 Mehr it draws, or this tap
+    // lands on an empty pick and silently reopens the month screen.
+    await bot.handleUpdate(callbackUpdate('bd:y:1380'));
+
+    expect(flowStore.peek('user1')?.step).toBe('interests');
+    expect(telegram.lastText()).toContain('چی دوست داره');
+  });
+});
+
+describe('adding a person', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** Nav → name → the four picker/step answers → save. */
+  async function startWithName(bot: ReturnType<typeof createBot>): Promise<void> {
+    await bot.handleUpdate(callbackUpdate(navCallback('add')));
+    await bot.handleUpdate(messageUpdate('سارا'));
+  }
+
+  async function finishOptionalSteps(bot: ReturnType<typeof createBot>): Promise<void> {
+    await bot.handleUpdate(messageUpdate('-'));
+    await bot.handleUpdate(messageUpdate('-'));
+    await bot.handleUpdate(callbackUpdate('flow:person:save'));
+  }
+
+  /**
+   * The state is saved by the middleware after a typed answer. Navigating from
+   * inside the handler was silently overwritten, so the interests screen was on
+   * screen while the flow still believed it was waiting for a birthday.
+   */
+  it('moves on after a typed date instead of staying on the birthday step', async () => {
+    const { bot, telegram, people, flowStore } = await buildBot();
+    await startWithName(bot);
+
+    await bot.handleUpdate(messageUpdate('۱۸ مهر ۱۳۸۰'));
+
+    expect(flowStore.peek('user1')?.step).toBe('interests');
+    expect(telegram.lastText()).toContain('چی دوست داره');
+
+    await finishOptionalSteps(bot);
+
+    const [person] = await people.findAllForUser('user1');
+    expect(person).toMatchObject({ name: 'سارا', birthMonth: 7, birthDay: 18, birthYear: 1380 });
+  });
+
+  /** The first six Jalali months have 31 days, and the picker offers them. */
+  it('saves a birthday on the 31st of a 31-day month', async () => {
+    const { bot, people } = await buildBot();
+    await startWithName(bot);
+
+    await bot.handleUpdate(callbackUpdate('bd:m:1'));
+    await bot.handleUpdate(callbackUpdate('bd:d:31'));
+    await bot.handleUpdate(callbackUpdate('bd:ny'));
+    await finishOptionalSteps(bot);
+
+    const [person] = await people.findAllForUser('user1');
+    expect(person).toMatchObject({ birthMonth: 1, birthDay: 31, birthYear: null });
+  });
+
+  /** «⏮ قبلی» is the previous answer, not a reset button. */
+  it('reopens the picked date and its year page when walking back', async () => {
+    const { bot, telegram, flowStore } = await buildBot();
+    await startWithName(bot);
+
+    await bot.handleUpdate(callbackUpdate('bd:m:7'));
+    await bot.handleUpdate(callbackUpdate('bd:d:18'));
+    await bot.handleUpdate(callbackUpdate('bd:y:1330'));
+    expect(flowStore.peek('user1')?.step).toBe('interests');
+
+    await bot.handleUpdate(callbackUpdate(flowBackCallback()));
+
+    expect(flowStore.peek('user1')?.step).toBe('birthday');
+    expect(telegram.lastText()).toContain('مهر');
+
+    // 1330 is far from the default page (today - 25), so this button only
+    // exists if the grid opened on the page that contains the stored year.
+    const payloads = telegram
+      .lastButtons()
+      .flatMap((button) => (button.callback_data ? [button.callback_data] : []));
+    expect(payloads).toContain('bd:y:1330');
+
+    await bot.handleUpdate(callbackUpdate('bd:y:1330'));
+    expect(flowStore.peek('user1')?.step).toBe('interests');
+  });
+
+  /** Chips and typing both answer the question; one must not erase the other. */
+  it('keeps tapped interests when more are typed', async () => {
+    const { bot, people } = await buildBot();
+    await startWithName(bot);
+
+    await bot.handleUpdate(callbackUpdate('bd:m:7'));
+    await bot.handleUpdate(callbackUpdate('bd:d:18'));
+    await bot.handleUpdate(callbackUpdate('bd:ny'));
+    await bot.handleUpdate(callbackUpdate('qp:interest:0'));
+    await bot.handleUpdate(messageUpdate('قهوه'));
+    await finishOptionalSteps(bot);
+
+    const [person] = await people.findAllForUser('user1');
+    expect(person?.interests.map((interest) => interest.title)).toEqual(
+      expect.arrayContaining(['فوتبال', 'قهوه']),
+    );
   });
 });
 

@@ -3,13 +3,19 @@ import { t } from '../../shared/i18n/index.js';
 import type { Language } from '../../shared/i18n/index.js';
 import { featureFlags } from '../../config/feature-flags.js';
 import { cleanName, cleanNotes, parseInterests } from '../../shared/utils/text.js';
-import { currentJalaliDate, parseBirthDate, toPersianDigits } from '../../shared/utils/date.js';
+import {
+  currentJalaliDate,
+  formatJalali,
+  parseBirthDate,
+  toPersianDigits,
+} from '../../shared/utils/date.js';
 import { ValidationError } from '../../shared/errors/index.js';
 import { escapeHtml } from '../../shared/utils/text.js';
 import {
   ALLOWED_REMINDER_DAYS,
   DEFAULT_REMINDER_DAYS,
   MAX_BIRTH_YEAR_JALALI,
+  MAX_INTERESTS_PER_PERSON,
   MIN_BIRTH_YEAR_JALALI,
 } from '../../shared/constants/index.js';
 import type { AppContext } from '../context.js';
@@ -22,6 +28,7 @@ import {
   birthdayDayKeyboard,
   birthdayMonthKeyboard,
   birthdayYearKeyboard,
+  birthYearPageFor,
   defaultBirthYearPage,
   pickerScreen,
   type BirthdayPick,
@@ -40,7 +47,9 @@ import type { FlowStore } from './flow.store.js';
 const dataSchema = z.object({
   name: z.string().min(1),
   month: z.number().int().min(1).max(12),
-  day: z.number().int().min(1).max(30),
+  // Days 31 exist in the first six Jalali months. Capping this at 30 made a
+  // valid date either vanish on the way through the flow or fail at save time.
+  day: z.number().int().min(1).max(31),
   year: z.number().int().nullable(),
   notes: z.string().nullable(),
   interests: z.array(z.string()),
@@ -134,6 +143,30 @@ export function collectedName(state: FlowState): string {
   return partialData(state).name ?? '';
 }
 
+/**
+ * The chips already on screen plus whatever the user typed.
+ *
+ * Tapping chips and typing are two ways to answer the same question; using both
+ * should add, not replace. `-` remains the one spelling that clears the answer,
+ * and the count stays inside the same cap the service enforces.
+ */
+function mergeInterests(existing: readonly string[], raw: string): string[] {
+  if (raw.trim() === SKIP) return [];
+
+  const seen = new Set<string>();
+  const merged: string[] = [];
+
+  for (const title of [...existing, ...parseInterests(raw)]) {
+    const key = title.toLocaleLowerCase('fa');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(title);
+    if (merged.length >= MAX_INTERESTS_PER_PERSON) break;
+  }
+
+  return merged;
+}
+
 function initialData(): AddPersonData {
   return {
     name: '',
@@ -176,6 +209,9 @@ export function stepPrompt(step: Step, data: AddPersonData, lang: Language): str
     case 'interests':
       return [
         t('addPerson.askInterests', lang, { name, current: current(data.interests.join('، ')) }),
+        // The picker has just finished, so the date is echoed once more: the
+        // next screen is the first chance to notice a mistapped day or year.
+        t('person.birthday', lang, { date: formatJalali(data.month, data.day, data.year) }),
         progress(step, lang),
         t('addPerson.interestsChipsTitle', lang),
       ].join('\n\n');
@@ -247,10 +283,11 @@ async function renderStep(
   ctx: AppContext,
   step: Step,
   data: AddPersonData,
+  pick?: BirthdayPick,
 ): Promise<number | undefined> {
   const lang = ctx.state.lang;
 
-  if (step === 'birthday') return renderBirthdayPicker(ctx, data, {});
+  if (step === 'birthday') return renderBirthdayPicker(ctx, data, pick ?? {});
   if (step === 'reminders') return renderAddPersonConfirmation(ctx, data);
 
   return editOrSend(ctx, stepPrompt(step, data, lang), stepKeyboard(step, data, lang));
@@ -271,8 +308,8 @@ export async function renderBirthdayPicker(
 ): Promise<number | undefined> {
   const lang = ctx.state.lang;
   const screen = pickerScreen(pick);
-  // The age on each year button and the page the grid opens on both depend on
-  // "today" for this user, not for the server.
+  // Whether a year is still in the future and the page the grid opens on both
+  // depend on "today" for this user, not for the server.
   const today = currentJalaliDate(ctx.state.user.timezone);
 
   const text = [
@@ -296,24 +333,33 @@ async function showStep(
   step: Step,
   data: AddPersonData,
   store: FlowStore,
+  pick?: BirthdayPick,
 ): Promise<number | undefined> {
-  const messageId = await renderStep(ctx, step, data);
-  await persistStep(ctx, step, data, store, messageId);
+  const messageId = await renderStep(ctx, step, data, pick);
+  await persistStep(ctx, step, data, store, messageId, pick);
   return messageId;
 }
 
+/**
+ * The half-answered picker has to live in the same row as the step that owns it.
+ *
+ * A screen and the buttons under it must agree: if the year grid is drawn from a
+ * date but the store still holds an older pick, the next tap is applied to the
+ * wrong date. `pick === undefined` means the step has no partial date to keep.
+ */
 async function persistStep(
   ctx: AppContext,
   step: Step,
   data: AddPersonData,
   store: FlowStore,
   messageId: number | undefined,
+  pick?: BirthdayPick,
 ): Promise<void> {
   await store.save({
     userId: ctx.state.user.id,
     flow: ADD_PERSON_FLOW,
     step,
-    data,
+    data: { ...data, ...(pick === undefined ? {} : { birthdayPick: pick }) },
     messageId: messageId ?? null,
   });
 }
@@ -359,7 +405,30 @@ export async function backAddPersonStep(
     return;
   }
 
-  await showStep(ctx, target, readAddPersonData(state), store);
+  const data = readAddPersonData(state);
+
+  // A date that was already picked is the previous answer to this question, so
+  // walking back must reopen it rather than silently reset the picker to the
+  // month grid and force the whole date in again.
+  const pick = target === 'birthday' ? birthdayPickFor(data) : undefined;
+
+  await showStep(ctx, target, data, store, pick);
+}
+
+/**
+ * The pick the picker should reopen on when the date is already known.
+ *
+ * Only valid once a birthday exists in the flow: the `interests` step is the
+ * only place «⏮ قبلی» leads to `birthday`, and it is unreachable until the date
+ * has been chosen. The page is seeded from the stored year so a birthday in
+ * 1350 opens on its own page instead of the default one.
+ */
+function birthdayPickFor(data: AddPersonData): BirthdayPick {
+  return {
+    month: data.month,
+    day: data.day,
+    ...(data.year === null ? {} : { page: birthYearPageFor(data.year) }),
+  };
 }
 
 /** Confirmation screen: reminder toggles + save/cancel. */
@@ -408,11 +477,41 @@ export async function toggleInterestStep(
   });
 }
 
+/** The collected answer plus a freshly chosen date. */
+function withBirthday(
+  state: FlowState,
+  rule: { month: number; day: number; year: number | null },
+): AddPersonData {
+  return {
+    ...initialData(),
+    ...partialData(state),
+    month: rule.month,
+    day: rule.day,
+    year: rule.year,
+  };
+}
+
+/** Renders the year grid again, with the future-year warning above it. */
+async function showFutureYearError(
+  ctx: AppContext,
+  state: FlowState,
+  rule: { month: number; day: number },
+): Promise<number | undefined> {
+  const pick = { month: rule.month, day: rule.day };
+  return renderBirthdayPicker(
+    ctx,
+    { name: collectedName(state) },
+    pick,
+    t('picker.futureYear', ctx.state.lang),
+  );
+}
+
 /**
  * Stores a date the picker produced and moves on to interests.
  *
- * Shared by the picker's last screen and by typed input: both end up with the
- * same triple, so both must land on the same next step the same way.
+ * Only the inline picker uses this path; typed input returns the next step to
+ * the flow middleware instead (see the `birthday` step). Both end up with the
+ * same triple and the same next screen.
  */
 export async function applyBirthdayDate(
   ctx: AppContext,
@@ -421,27 +520,21 @@ export async function applyBirthdayDate(
   rule: { month: number; day: number; year: number | null },
 ): Promise<void> {
   // A stale picker button (or a crafted callback) can still carry a future
-  // year. Refuse it here, which covers the picker and typed input alike.
+  // year even though the grid no longer renders one.
   const currentYear = currentJalaliDate(ctx.state.user.timezone).jy;
   if (rule.year !== null && rule.year > currentYear) {
-    await renderBirthdayPicker(
-      ctx,
-      { name: collectedName(state) },
-      { month: rule.month, day: rule.day },
-      t('addPerson.invalidDate', ctx.state.lang),
-    );
+    const messageId = await showFutureYearError(ctx, state, rule);
+    // Persist the pick the screen is showing. Without it the grid looks usable
+    // but the next tap is applied to an empty pick and snaps back to the months.
+    await store.save({
+      ...state,
+      data: { ...state.data, birthdayPick: { month: rule.month, day: rule.day } },
+      messageId: messageId ?? state.messageId,
+    });
     return;
   }
 
-  const data: AddPersonData = {
-    ...initialData(),
-    ...partialData(state),
-    month: rule.month,
-    day: rule.day,
-    year: rule.year,
-  };
-
-  await showStep(ctx, 'interests', data, store);
+  await showStep(ctx, 'interests', withBirthday(state, rule), store);
 }
 
 /**
@@ -570,37 +663,44 @@ export function createAddPersonFlow(store: FlowStore): FlowDefinition {
       birthday: async (ctx, state, text) => {
         const lang = ctx.state.lang;
         const parsed = parseBirthDate(text);
-        const currentYear = currentJalaliDate(ctx.state.user.timezone).jy;
 
-        // A birth year in the future is not a birthday. The year grid no longer
-        // offers them, but typing one still has to be refused before it becomes
-        // a negative age on every later screen.
-        if (!parsed.ok || (parsed.year !== null && parsed.year > currentYear)) {
-          // Back onto the picker rather than onto a bare error line: the user
-          // keeps whatever they had already tapped, and the buttons are still
-          // there. Typing is an alternative to the grid, not a separate mode.
-          await renderBirthdayPicker(
+        // Typing is the alternative to the grid, not a separate mode: a bad date
+        // lands back on the picker with the same pick and the same buttons.
+        if (!parsed.ok) {
+          const messageId = await renderBirthdayPicker(
             ctx,
             { name: collectedName(state) },
             readBirthdayPick(state),
             t('addPerson.invalidDate', lang),
           );
-          return {};
+          return { messageId };
         }
 
-        await applyBirthdayDate(ctx, store, state, {
-          month: parsed.month,
-          day: parsed.day,
-          year: parsed.year,
-        });
-        return {};
+        // A birth year in the future is not a birthday. The year grid no longer
+        // offers one, but typing it still has to be refused.
+        const currentYear = currentJalaliDate(ctx.state.user.timezone).jy;
+        if (parsed.year !== null && parsed.year > currentYear) {
+          const messageId = await showFutureYearError(ctx, state, parsed);
+          const pick = { month: parsed.month, day: parsed.day };
+          return { data: { birthdayPick: pick }, messageId };
+        }
+
+        // Typed input must return the next step to the middleware. Navigating by
+        // side effect (as the picker callback does) would be overwritten by the
+        // middleware's own save, leaving the flow parked on the birthday step
+        // while the interests screen was already on screen.
+        const data = withBirthday(state, parsed);
+        return { next: 'interests', data, messageId: await renderStep(ctx, 'interests', data) };
       },
 
       interests: async (ctx, state, text) => {
+        const current = partialData(state);
         const data: AddPersonData = {
           ...initialData(),
-          ...partialData(state),
-          interests: text.trim() === SKIP ? [] : parseInterests(text),
+          ...current,
+          // A typed interest adds to the chips already on, rather than throwing
+          // away every tap the user made on the screen above.
+          interests: mergeInterests(current.interests ?? [], text),
         };
 
         return { next: 'notes', data, messageId: await renderStep(ctx, 'notes', data) };

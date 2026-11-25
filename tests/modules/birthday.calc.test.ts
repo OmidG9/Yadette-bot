@@ -21,18 +21,20 @@ const rule = (month: number, day: number, year: number | null = null): BirthdayR
 });
 
 describe('isValidBirthdayRule', () => {
-  it('accepts ordinary Jalali dates', () => {
+  it('accepts ordinary Jalali dates, including the 31st of the first six months', () => {
     expect(isValidBirthdayRule(rule(7, 18, 1380))).toBe(true);
     expect(isValidBirthdayRule(rule(1, 1))).toBe(true);
     expect(isValidBirthdayRule(rule(7, 30, 1380))).toBe(true); // Mehr has 30 days
+    expect(isValidBirthdayRule(rule(1, 31, 1380))).toBe(true); // Farvardin has 31 days
+    expect(isValidBirthdayRule(rule(6, 31, 1380))).toBe(true); // Shahrivar has 31 days
   });
 
   it('rejects impossible dates', () => {
     expect(isValidBirthdayRule(rule(13, 1))).toBe(false);
     expect(isValidBirthdayRule(rule(0, 1))).toBe(false);
-    expect(isValidBirthdayRule(rule(7, 31))).toBe(false);
+    expect(isValidBirthdayRule(rule(7, 31))).toBe(false); // Mehr has 30 days
+    expect(isValidBirthdayRule(rule(12, 31))).toBe(false); // Esfand never has 31
     expect(isValidBirthdayRule(rule(7, 0))).toBe(false);
-    expect(isValidBirthdayRule(rule(6, 31))).toBe(false); // Shahrivar has 31? no: 31 days, ok
   });
 
   it('only allows Esfand 30 when the birth year is a leap year', () => {

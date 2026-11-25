@@ -33,10 +33,18 @@ export interface BirthdayOccurrence {
 
 export function isValidBirthdayRule(rule: BirthdayRule): boolean {
   if (rule.month < 1 || rule.month > 12) return false;
-  if (rule.day < 1 || rule.day > 30) return false;
-  // Every Jalali month has at least 29 days and none has more than 31, so any
-  // day up to 30 is representable. Esfand 30 stays valid with an unknown birth
-  // year: it is observed on Esfand 29 in common years (see occurrenceInJalaliYear).
+  if (rule.day < 1) return false;
+
+  // The first six Jalali months have 31 days; the second half has 30, except
+  // Esfand which has 29 in a common year and 30 in a leap year. Capping every
+  // month at 30 used to make a real birthday such as 31 Farvardin impossible to
+  // store, even though the picker offered that day.
+  const maxDay = rule.month <= 6 ? 31 : 30;
+  if (rule.day > maxDay) return false;
+
+  // Esfand 30 stays valid with an unknown birth year: it is observed on
+  // Esfand 29 in common years (see occurrenceInJalaliYear). With a known year
+  // the calendar itself answers whether that exact date exists.
   if (rule.year === null) return true;
   return isValidJalaliDate({ jy: rule.year, jm: rule.month, jd: rule.day });
 }

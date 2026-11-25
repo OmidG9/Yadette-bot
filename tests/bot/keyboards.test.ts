@@ -138,6 +138,25 @@ describe('birthdayYearKeyboard only offers real birth years', () => {
     expect(data).not.toContain('bd:y:1500');
     expect(data).not.toContain('bd:y:1492');
   });
+
+  /**
+   * A year button is a date, not an age: the grid used to append «۲۴ سال» to
+   * every button, which made the user do arithmetic and read a number they did
+   * not ask for.
+   */
+  it('labels every year button with the bare Jalali year', () => {
+    const keyboard = birthdayYearKeyboard(1380, 1404, 'fa') as unknown as {
+      inline_keyboard: { text: string; callback_data?: string }[][];
+    };
+    const yearButtons = keyboard.inline_keyboard
+      .flat()
+      .filter((button) => button.callback_data?.startsWith('bd:y:'));
+
+    expect(yearButtons.length).toBeGreaterThan(0);
+    for (const button of yearButtons) {
+      expect(button.text).toMatch(/^[\u06F0-\u06F9]{4}$/);
+    }
+  });
 });
 
 const KEYBOARDS: [string, unknown][] = [

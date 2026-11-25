@@ -229,7 +229,7 @@ export const fa = {
     title: '🎂 تولد <b>{{name}}</b> کیه؟',
     askMonth: '۱️⃣ ماه تولدش رو انتخاب کن:',
     askDay: '۲️⃣ چندمه؟ · ماه <b>{{month}}</b>',
-    askYear: '۳️⃣ سالش رو انتخاب کن (اختیاری)',
+    askYear: '۳️⃣ سال تولدش رو انتخاب کن (اختیاری)',
     /** Progress of the picker itself, under the title. */
     subtitle: '{{done}} از ۳ مرحله انتخاب شد',
     /** "month and day picked, now the year" — shown above the year grid. */
@@ -239,8 +239,8 @@ export const fa = {
     editName: '✏️ اسم رو عوض کن',
     prevPage: '◀️ قبلی',
     nextPage: 'بعدی ▶️',
-    /** After the year on each button of the year grid: «۲۵ سال». */
-    ageUnit: 'سال',
+    /** A typed birth year that has not happened yet. */
+    futureYear: '⚠️ سال تولد نمی‌تونه بعد از امسال باشه؛ یه سال دیگه انتخاب کن.',
     /** The day does not exist in the month chosen a screen earlier. */
     invalidDay: '⚠️ این ماه این تعداد روز نداره؛ یه روز دیگه بزن.',
     /** Always the last line: the escape hatch that needs no buttons. */
@@ -255,6 +255,9 @@ export const fa = {
     askBirthday: '✏️ تولد جدیدش رو بفرست.\n\nالان: <b>{{current}}</b>',
     askNotes: '📝 یادداشت جدید رو بفرست.\n\nبرای پاک کردنش «-» رو بفرست.',
     askInterests: '❤️ علایق جدید رو با کاما جدا کن و بفرست.\n\nبرای پاک کردن همه «-» رو بفرست.',
+    /** Edit is typed-only, so the picker's "pick another year" wording does not fit. */
+    invalidDate: '❌ این تاریخ رو نشناختم. یه بار دیگه بنویس؛ مثلاً <b>۱۸ مهر ۱۳۸۰</b>.',
+    futureYear: '⚠️ سال تولد نمی‌تونه بعد از امسال باشه؛ یه تاریخ درست بفرست.',
     updatedField: '✅ به‌روز شد.',
   },
   interests: {

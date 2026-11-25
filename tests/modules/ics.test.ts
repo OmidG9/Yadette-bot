@@ -28,9 +28,9 @@ describe('buildCalendarFile', () => {
 
     expect(file).toContain('BEGIN:VCALENDAR');
     expect(file).toContain('BEGIN:VEVENT');
-    expect(file).toContain('TRIGGER:-P7D');
-    expect(file).toContain('TRIGGER:-P1D');
-    expect(file).toContain('TRIGGER:PT0S');
+    expect(file).toContain('TRIGGER;RELATED=START:-P7D');
+    expect(file).toContain('TRIGGER;RELATED=START:-P1D');
+    expect(file).toContain('TRIGGER;RELATED=START:PT0S');
     expect(file).toContain('ACTION:DISPLAY');
     // 9:00 in Tehran is 05:30 UTC on the birthday.
     expect(file).toContain('DTSTART:20261010T053000Z');
@@ -75,6 +75,37 @@ describe('buildCalendarFile', () => {
 
     // 1403 is a leap year, so this one does exist on Esfand 30.
     expect(file).toContain('DTSTART:20250320T090000Z');
+  });
+
+  /**
+   * Apple's importer refuses files whose physical lines exceed the 75-octet
+   * limit; Persian text is two octets per character, so a normal full name was
+   * enough to break the rule.
+   */
+  it('folds every line to the RFC 5545 limit without splitting a character', () => {
+    const file = buildCalendarFile(
+      [
+        person({
+          name: 'سارا محمدی‌زاده‌ی اصفهانی با یک اسم خیلی خیلی طولانی برای تست چینش خط',
+          notes:
+            'یادداشت طولانی که شامل کاراکترهای فارسی و ایموجی 🎂 است و باید بدون شکستن کاراکتر تا شود.',
+        }),
+      ],
+      'UTC',
+      NOW,
+    );
+
+    const physicalLines = file.split('\r\n');
+    for (const line of physicalLines) {
+      expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(75);
+    }
+
+    // Unfolding must give back the original logical line, character for character.
+    const unfolded = file.replace(/\r\n[ \t]/g, '');
+    expect(unfolded).toContain(
+      'SUMMARY:🎂 تولد سارا محمدی‌زاده‌ی اصفهانی با یک اسم خیلی خیلی طولانی برای تست چینش خط',
+    );
+    expect(unfolded).toContain('🎂 است');
   });
 
   it('produces a dated filename', () => {

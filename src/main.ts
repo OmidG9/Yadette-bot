@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { env } from './config/env.js';
 import { featureFlags } from './config/feature-flags.js';
 import { startPaymentCallbackServer } from './modules/billing/payment.callback-server.js';
+import { startCalendarFeedServer } from './modules/birthdays/calendar-feed.server.js';
 import { createContainer } from './container.js';
 import { createBot } from './bot/bot.js';
 import { sendText } from './bot/helpers.js';
@@ -80,6 +81,18 @@ async function main(): Promise<void> {
     });
   }
 
+  // Phone calendars cannot be written by a bot; a public feed lets the user tap
+  // one link instead of fishing the .ics out of Telegram. Optional on purpose:
+  // without a public hostname the bot keeps sending the file.
+  let calendarFeedServer: Server | null = null;
+  if (featureFlags.isEnabled('calendar') && services.calendarFeed.enabled) {
+    calendarFeedServer = startCalendarFeedServer({
+      feed: services.calendarFeed,
+      calendar: services.calendar,
+      port: env.CALENDAR_FEED_PORT,
+    });
+  }
+
   // §3.6 — an operator can check the bot from Telegram, not only from a shell.
   if (featureFlags.isEnabled('healthCheck')) {
     bot.command('health', async (ctx) => {
@@ -109,6 +122,9 @@ async function main(): Promise<void> {
       scheduler.stop();
       if (paymentCallbackServer) {
         await new Promise<void>((resolve) => paymentCallbackServer?.close(() => resolve()));
+      }
+      if (calendarFeedServer) {
+        await new Promise<void>((resolve) => calendarFeedServer?.close(() => resolve()));
       }
       await bot.stop().catch((error: unknown) => {
         logger.warn({ event: 'bot.stop.failed', err: toError(error) }, 'bot stop failed');

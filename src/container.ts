@@ -16,6 +16,7 @@ import { PrismaBillingRepository } from './modules/billing/billing.repository.js
 import { PlanService } from './modules/billing/plan.service.js';
 import { PaymentService } from './modules/billing/payment.service.js';
 import { CalendarExportService } from './modules/birthdays/calendar-export.service.js';
+import { CalendarFeedService } from './modules/birthdays/calendar-feed.js';
 
 export interface Services {
   users: UserService;
@@ -27,6 +28,7 @@ export interface Services {
   plans: PlanService;
   payments: PaymentService;
   calendar: CalendarExportService;
+  calendarFeed: CalendarFeedService;
 }
 
 export interface Container {
@@ -48,6 +50,16 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
   const billingRepository = new PrismaBillingRepository(prisma);
   const planService = new PlanService(billingRepository);
   const flowStore = new PrismaFlowStore(prisma);
+  // An empty base URL is the intended "no public hostname" state, not a
+  // misconfiguration: the bot then sends the .ics document instead of a link.
+  const calendarFeed = new CalendarFeedService(
+    env.CALENDAR_FEED_BASE_URL
+      ? {
+          baseUrl: env.CALENDAR_FEED_BASE_URL,
+          secret: env.CALENDAR_FEED_SECRET || env.BOT_TOKEN,
+        }
+      : null,
+  );
 
   const services: Services = {
     users: new UserService(userRepository, env.DEFAULT_TIMEZONE),
@@ -66,6 +78,7 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
     plans: planService,
     payments: new PaymentService(billingRepository),
     calendar: new CalendarExportService(personRepository, userRepository),
+    calendarFeed,
   };
 
   return { services, flowStore };

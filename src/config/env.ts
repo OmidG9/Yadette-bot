@@ -11,6 +11,27 @@ function isIanaTimeZone(value: string): boolean {
   }
 }
 
+/**
+ * The feed server always serves `/calendar/...`, so the public prefix must be
+ * exactly that path. Accepting `/` here would build links the server cannot
+ * answer, and the mismatch is invisible until a user taps one.
+ */
+function isCalendarFeedBaseUrl(value: string): boolean {
+  if (value === '') return true;
+
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      url.pathname.replace(/\/+$/, '') === '/calendar' &&
+      url.search === '' &&
+      url.hash === ''
+    );
+  } catch {
+    return false;
+  }
+}
+
 const envSchema = z.object({
   BOT_TOKEN: z
     .string()
@@ -56,6 +77,33 @@ const envSchema = z.object({
   PLUS_YEARLY_USDT_CENTS: z.coerce.number().int().positive().default(1_799),
   FAMILY_MONTHLY_USDT_CENTS: z.coerce.number().int().positive().default(399),
   FAMILY_YEARLY_USDT_CENTS: z.coerce.number().int().positive().default(3_599),
+
+  // --- Public calendar feed --------------------------------------------------
+  /**
+   * Full public prefix of the feed, e.g. `https://bot.example.com/calendar`.
+   * Empty disables the hosted link and the bot keeps sending the `.ics` file.
+   */
+  CALENDAR_FEED_BASE_URL: z
+    .string()
+    .default('')
+    .refine(
+      isCalendarFeedBaseUrl,
+      'CALENDAR_FEED_BASE_URL must be an http(s) URL ending in /calendar',
+    )
+    .transform((value) => value.replace(/\/+$/, '')),
+  /**
+   * HMAC key for feed links. Falls back to BOT_TOKEN when empty, so a public
+   * feed works without another secret; a dedicated value lets the operator
+   * revoke every old link by rotating it.
+   */
+  CALENDAR_FEED_SECRET: z
+    .string()
+    .default('')
+    .refine(
+      (value) => value === '' || value.length >= 32,
+      'CALENDAR_FEED_SECRET must be at least 32 characters',
+    ),
+  CALENDAR_FEED_PORT: z.coerce.number().int().min(1).max(65_535).default(8081),
 
   // --- Payments --------------------------------------------------------------
   /** `sandbox` simulates every method; `live` uses the configured adapters. */

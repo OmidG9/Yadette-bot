@@ -213,6 +213,13 @@ export async function completeSandboxPayment(
 /** `📅 تقویم گوشی` / `calendar:export`. */
 export async function exportCalendar(ctx: AppContext, services: Services): Promise<void> {
   const lang = ctx.state.lang;
+
+  // A stale button must not hand out a link the feed server is not running for.
+  if (!featureFlags.isEnabled('calendar')) {
+    await editOrSend(ctx, t('errors.invalidInput', lang));
+    return;
+  }
+
   const allowed = await services.plans.canExportCalendar(ctx.state.user.id);
 
   if (!allowed) {
@@ -227,6 +234,22 @@ export async function exportCalendar(ctx: AppContext, services: Services): Promi
   const exported = await services.calendar.exportForUser(ctx.state.user.id);
   if (!exported || exported.people === 0) {
     await editOrSend(ctx, t('calendar.emptyExport', lang));
+    return;
+  }
+
+  // With a public hostname the user gets the same calendar as a plain https
+  // link: Safari hands it to the phone Calendar, which the Telegram document
+  // preview on iOS does not. Without one, the file is still the fallback.
+  const links = services.calendarFeed.linksFor(ctx.state.user.id);
+  if (links) {
+    await editOrSend(
+      ctx,
+      t('calendar.linkReady', lang),
+      new InlineKeyboard()
+        .url(t('calendar.addToPhone', lang), links.importUrl)
+        .row()
+        .url(t('calendar.subscribeAction', lang), links.pageUrl),
+    );
     return;
   }
 

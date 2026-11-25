@@ -164,6 +164,7 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 | [`docs/BUGFIX-REPORT.md`](docs/BUGFIX-REPORT.md) | گزارش باگ‌های پیدا‌شده در تست بار و سخت‌گیرانه، علت ریشه‌ای و تست هر رفع |
 | [`docs/MONETIZATION-PLAN.md`](docs/MONETIZATION-PLAN.md) | پلن کسب درآمد: سه طرح Free/Plus/Family، affiliate و اقتصاد واحد |
 | [`docs/PAYMENTS-SETUP.md`](docs/PAYMENTS-SETUP.md) | راهنمای اتصال Sandbox، Telegram Stars، زرین‌پال، کارت‌به‌کارت و کریپتو |
+| [`docs/CALENDAR-FEED.md`](docs/CALENDAR-FEED.md) | لینک عمومی تقویم، فید `webcal`، Reverse Proxy و نکات امنیتی |
 | [`docs/load-test-results.md`](docs/load-test-results.md) | آخرین نتیجهٔ تست بار ۱۰٬۰۰۰ کاربر روی PostgreSQL واقعی |
 | [`Prompts/Yadette — Product Roadmap & Development Phases.md`](Prompts/Yadette%20%E2%80%94%20Product%20Roadmap%20%26%20Development%20Phases.md) | نقشه راه اصلی محصول (P0 تا P11) |
 
@@ -172,7 +173,7 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 سه طرح وجود دارد:
 
 - **Free:** تا ۱۰ نفر، یادآوری تلگرام.
-- **Plus:** افراد نامحدود + خروجی `.ics` برای تقویم گوشی با آلارم (۷ روز قبل، ۱ روز قبل، صبح تولد).
+- **Plus:** افراد نامحدود + خروجی تقویم گوشی به‌شکل لینک عمومی یا فایل `.ics`، با آلارم (۷ روز قبل، ۱ روز قبل، صبح تولد).
 - **Family:** تا ۵ حساب با یک پرداخت و لینک دعوت.
 
 پیش‌فرض `PAYMENTS_MODE=sandbox` است؛ یعنی هیچ پول واقعی جابه‌جا نمی‌شود و همهٔ روش‌ها با دکمهٔ «تأیید پرداخت آزمایشی» قابل تست‌اند. برای اتصال واقعی Telegram Stars، زرین‌پال، کارت‌به‌کارت و کریپتو، [`docs/PAYMENTS-SETUP.md`](docs/PAYMENTS-SETUP.md) را بخوان.

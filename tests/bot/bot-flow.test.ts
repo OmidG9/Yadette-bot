@@ -11,6 +11,7 @@ import { HealthService } from '../../src/modules/health/health.service.js';
 import { PlanService } from '../../src/modules/billing/plan.service.js';
 import { PaymentService } from '../../src/modules/billing/payment.service.js';
 import { CalendarExportService } from '../../src/modules/birthdays/calendar-export.service.js';
+import { CalendarFeedService } from '../../src/modules/birthdays/calendar-feed.js';
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
 import {
   FakeBillingRepository,
@@ -64,6 +65,7 @@ interface ApiCall {
 interface Button {
   text: string;
   callback_data?: string;
+  url?: string;
 }
 
 /** A Telegram server that records what the bot sent instead of sending it. */
@@ -225,7 +227,7 @@ function callbackUpdate(data: string, messageId = 900): Update {
   } as Update;
 }
 
-async function buildBot(): Promise<{
+async function buildBot(options?: { calendarFeed?: CalendarFeedService }): Promise<{
   bot: ReturnType<typeof createBot>;
   telegram: ReturnType<typeof telegramFake>;
   people: FakePersonRepository;
@@ -251,6 +253,7 @@ async function buildBot(): Promise<{
     plans,
     payments: new PaymentService(billing, fetch, 'sandbox'),
     calendar: new CalendarExportService(people, users),
+    calendarFeed: options?.calendarFeed ?? new CalendarFeedService(null),
   };
 
   const telegram = telegramFake();
@@ -927,6 +930,37 @@ describe('subscription flow', () => {
     await bot.handleUpdate(callbackUpdate(calendarExportCallback()));
 
     expect(telegram.calls.some((call) => call.method === 'sendDocument')).toBe(true);
+  });
+
+  /**
+   * On iOS the Telegram document preview has no "Add to Calendar" button. A
+   * public link is the only thing Safari can hand to Calendar, so a configured
+   * feed replaces the file instead of being sent next to it.
+   */
+  it('sends a public tap-to-add link instead of a file when a feed is configured', async () => {
+    const feed = new CalendarFeedService({
+      baseUrl: 'https://bot.example.com/calendar',
+      secret: 'unit-test-secret-that-is-long-enough-123',
+    });
+    const { bot, telegram, people, billing } = await buildBot({ calendarFeed: feed });
+    await people.create({
+      userId: 'user1',
+      name: 'مادر',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: 1380,
+    });
+    billing.setSubscription('user1', 'plus', new Date('2027-01-01T00:00:00.000Z'));
+
+    await bot.handleUpdate(callbackUpdate(calendarExportCallback()));
+
+    expect(telegram.calls.some((call) => call.method === 'sendDocument')).toBe(false);
+
+    const links = feed.linksFor('user1');
+    const buttons = telegram.lastButtons();
+    expect(buttons.some((button) => button.url === links?.importUrl)).toBe(true);
+    expect(buttons.some((button) => button.url === links?.pageUrl)).toBe(true);
+    expect(telegram.lastText()).toContain('تقویم');
   });
 });
 

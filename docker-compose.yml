@@ -38,6 +38,9 @@ services:
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Tehran}
       DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-fa}
       REMINDER_CHECK_INTERVAL_MS: ${REMINDER_CHECK_INTERVAL_MS:-60000}
+      CALENDAR_FEED_BASE_URL: ${CALENDAR_FEED_BASE_URL:-}
+      CALENDAR_FEED_SECRET: ${CALENDAR_FEED_SECRET:-}
+      CALENDAR_FEED_PORT: ${CALENDAR_FEED_PORT:-8081}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Feature flags are read from the environment, and an env var only reaches
       # the container if it is listed here. Without these lines a
@@ -78,6 +81,7 @@ services:
       CRYPTO_NETWORK: ${CRYPTO_NETWORK:-TRC20}
     ports:
       - '${PAYMENT_CALLBACK_PORT:-8080}:${PAYMENT_CALLBACK_PORT:-8080}'
+      - '${CALENDAR_FEED_PORT:-8081}:${CALENDAR_FEED_PORT:-8081}'
     depends_on:
       db:
         condition: service_healthy

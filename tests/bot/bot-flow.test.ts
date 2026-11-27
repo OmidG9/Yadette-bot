@@ -16,7 +16,9 @@ import { GiftService } from '../../src/modules/gifts/gift.service.js';
 import { AnalyticsService } from '../../src/modules/analytics/analytics.service.js';
 import { FakeAnalyticsRepository } from '../helpers/fake-analytics.repository.js';
 import { GroupService } from '../../src/modules/groups/group.service.js';
+import { GroupPoolService } from '../../src/modules/groups/group-pool.service.js';
 import { FakeGroupRepository } from '../helpers/fake-group.repository.js';
+import { FakeGroupPoolRepository } from '../helpers/fake-group-pool.repository.js';
 import { FakeGiftRepository } from '../helpers/fake-gift.repository.js';
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
 import {
@@ -225,7 +227,11 @@ function messageUpdate(text: string): Update {
 }
 
 /** A message sent in a group, where the private user hydration must not run. */
-function groupMessageUpdate(text: string, chatId = -1001234567890): Update {
+function groupMessageUpdate(
+  text: string,
+  chatId = -1001234567890,
+  from: typeof FROM | { id: number; is_bot: false; first_name: string } = FROM,
+): Update {
   updateSeq += 1;
   return {
     update_id: updateSeq,
@@ -233,7 +239,7 @@ function groupMessageUpdate(text: string, chatId = -1001234567890): Update {
       message_id: updateSeq,
       date: 0,
       chat: { id: chatId, type: 'supergroup', title: 'گروه خانواده' },
-      from: FROM,
+      from,
       text,
     },
   };
@@ -274,6 +280,7 @@ async function buildBot(options?: {
   const plans = new PlanService(billing);
   const flowStore = new MemoryFlowStore();
   const personService = new PersonService(people, undefined, plans);
+  const groupService = new GroupService(new FakeGroupRepository(), 'Asia/Tehran');
 
   const services: Services = {
     users: new UserService(users, 'Asia/Tehran'),
@@ -288,7 +295,8 @@ async function buildBot(options?: {
     calendarFeed: options?.calendarFeed ?? new CalendarFeedService(null),
     gifts: new GiftService(new FakeGiftRepository(), personService),
     analytics: options?.analytics ?? new AnalyticsService(null, 'test-secret'),
-    groups: new GroupService(new FakeGroupRepository(), 'Asia/Tehran'),
+    groups: groupService,
+    groupPools: new GroupPoolService(new FakeGroupPoolRepository(), groupService),
   };
 
   const telegram = telegramFake(options?.chatMemberStatus);
@@ -996,6 +1004,82 @@ describe('group birthdays', () => {
 
     expect(telegram.lastText()).toContain('فقط ادمین گروه');
     expect(telegram.lastText()).not.toContain('۱۸ مهر ۱۳۸۰');
+  });
+});
+
+describe('group gift pool', () => {
+  const OMID = { id: 200300400, is_bot: false as const, first_name: 'Omid' };
+
+  it('creates a pool and records a member share with progress', async () => {
+    const { bot, telegram } = await buildBot();
+
+    await bot.handleUpdate(groupMessageUpdate('/pool new کادوی تولد علی | ۶٬۰۰۰٬۰۰۰'));
+
+    expect(telegram.lastText()).toContain('استخر «کادوی تولد علی» ساخته شد');
+    expect(telegram.lastText()).toContain('۶٬۰۰۰٬۰۰۰');
+
+    await bot.handleUpdate(groupMessageUpdate('/pool pay ۱٬۵۰۰٬۰۰۰', undefined, OMID));
+
+    expect(telegram.lastText()).toContain('سهم شما ثبت شد');
+    expect(telegram.lastText()).toContain('۱٬۵۰۰٬۰۰۰');
+    expect(telegram.lastText()).toContain('۲۵٪');
+
+    await bot.handleUpdate(groupMessageUpdate('/pool'));
+
+    expect(telegram.lastText()).toContain('Omid');
+    expect(telegram.lastText()).toContain('۱٬۵۰۰٬۰۰۰');
+  });
+
+  it('honours NAME_ONLY and ANONYMOUS privacy modes', async () => {
+    const { bot, telegram } = await buildBot();
+
+    await bot.handleUpdate(groupMessageUpdate('/pool new کادوی علی | ۲٬۰۰۰٬۰۰۰ | name'));
+    await bot.handleUpdate(groupMessageUpdate('/pool pay ۵۰۰٬۰۰۰'));
+    await bot.handleUpdate(groupMessageUpdate('/pool pay ۷۰۰٬۰۰۰', undefined, OMID));
+    await bot.handleUpdate(groupMessageUpdate('/pool'));
+
+    expect(telegram.lastText()).toContain('Sara');
+    expect(telegram.lastText()).toContain('Omid');
+    expect(telegram.lastText()).toContain('۱٬۲۰۰٬۰۰۰');
+    expect(telegram.lastText()).not.toContain('۵۰۰٬۰۰۰');
+    expect(telegram.lastText()).not.toContain('۷۰۰٬۰۰۰');
+
+    await bot.handleUpdate(groupMessageUpdate('/pool privacy anonymous'));
+
+    expect(telegram.lastText()).toContain('۲ نفر مشارکت کرده‌اند');
+    expect(telegram.lastText()).not.toContain('Sara');
+    expect(telegram.lastText()).not.toContain('Omid');
+    expect(telegram.lastText()).toContain('۱٬۲۰۰٬۰۰۰');
+  });
+
+  it('restricts pool management to group admins', async () => {
+    const { bot, telegram } = await buildBot({ chatMemberStatus: 'member' });
+
+    await bot.handleUpdate(groupMessageUpdate('/pool new کادوی علی | ۱٬۰۰۰٬۰۰۰'));
+
+    expect(telegram.lastText()).toContain('فقط با ادمین گروه');
+    expect(telegram.lastText()).not.toContain('استخر «');
+  });
+
+  it('refuses a second pool and supports remove/delete', async () => {
+    const { bot, telegram } = await buildBot();
+
+    await bot.handleUpdate(groupMessageUpdate('/pool new کادوی علی | ۱٬۰۰۰٬۰۰۰'));
+    await bot.handleUpdate(groupMessageUpdate('/pool new کادوی سارا | ۲٬۰۰۰٬۰۰۰'));
+    expect(telegram.lastText()).toContain('یک استخر فعال');
+
+    await bot.handleUpdate(groupMessageUpdate('/pool pay ۵۰۰٬۰۰۰'));
+    await bot.handleUpdate(groupMessageUpdate('/pool remove'));
+    expect(telegram.lastText()).toContain('سهم شما از استخر حذف شد');
+
+    await bot.handleUpdate(groupMessageUpdate('/pool remove'));
+    expect(telegram.lastText()).toContain('هنوز سهمی ثبت نکرده‌اید');
+
+    await bot.handleUpdate(groupMessageUpdate('/pool delete'));
+    expect(telegram.lastText()).toContain('استخر هدیه حذف شد');
+
+    await bot.handleUpdate(groupMessageUpdate('/pool'));
+    expect(telegram.lastText()).toContain('هنوز استخر هدیه‌ای در این گروه نیست');
   });
 });
 

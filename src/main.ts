@@ -36,6 +36,16 @@ async function main(): Promise<void> {
   await bot.init();
   logger.info({ event: 'bot.initialized', username: bot.botInfo.username }, 'telegram bot ready');
 
+  // Privacy mode still allows commands addressed as `/command@bot`, and the
+  // group command menu inserts the mention automatically. A typed bare command,
+  // however, never reaches the bot, so make the cause discoverable in logs.
+  if (featureFlags.isEnabled('groups') && bot.botInfo.can_read_all_group_messages === false) {
+    logger.warn(
+      { event: 'groups.privacy_mode_enabled' },
+      'group Privacy Mode is on; use /command@botusername or disable it in BotFather',
+    );
+  }
+
   // Visible shortcut list in the Telegram UI: /start, /about, /help, /cancel.
   // A disabled feature leaves no trace, so its command is not advertised either.
   const commands = [
@@ -94,9 +104,15 @@ async function main(): Promise<void> {
   if (featureFlags.isEnabled('groups')) {
     tasks.push(new GroupBirthdayJob({ groups: services.groups, bot }));
     await bot.api
-      .setMyCommands([{ command: 'group', description: t('commands.group') }], {
-        scope: { type: 'all_group_chats' },
-      })
+      .setMyCommands(
+        [
+          { command: 'group', description: t('commands.group') },
+          { command: 'pool', description: t('commands.pool') },
+        ],
+        {
+          scope: { type: 'all_group_chats' },
+        },
+      )
       .catch((error: unknown) => {
         logger.warn(
           { event: 'group.commands.failed', err: toError(error) },

@@ -23,6 +23,8 @@ import { PrismaAnalyticsRepository } from './modules/analytics/analytics.reposit
 import { AnalyticsService } from './modules/analytics/analytics.service.js';
 import { PrismaGroupRepository } from './modules/groups/group.repository.js';
 import { GroupService } from './modules/groups/group.service.js';
+import { PrismaGroupPoolRepository } from './modules/groups/group-pool.repository.js';
+import { GroupPoolService } from './modules/groups/group-pool.service.js';
 
 export interface Services {
   users: UserService;
@@ -38,6 +40,7 @@ export interface Services {
   gifts: GiftService;
   analytics: AnalyticsService;
   groups: GroupService;
+  groupPools: GroupPoolService;
 }
 
 export interface Container {
@@ -60,6 +63,8 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
   const planService = new PlanService(billingRepository);
   const giftRepository = new PrismaGiftRepository(prisma);
   const groupRepository = new PrismaGroupRepository(prisma);
+  const groupPoolRepository = new PrismaGroupPoolRepository(prisma);
+  const groupService = new GroupService(groupRepository, env.DEFAULT_TIMEZONE);
   const flowStore = new PrismaFlowStore(prisma);
   const analytics = new AnalyticsService(
     env.ANALYTICS_ENABLED ? new PrismaAnalyticsRepository(prisma) : null,
@@ -98,7 +103,8 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
     calendarFeed,
     gifts: new GiftService(giftRepository, personService),
     analytics,
-    groups: new GroupService(groupRepository, env.DEFAULT_TIMEZONE),
+    groups: groupService,
+    groupPools: new GroupPoolService(groupPoolRepository, groupService),
   };
 
   return { services, flowStore };

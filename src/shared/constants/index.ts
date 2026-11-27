@@ -25,6 +25,10 @@ export const MAX_INTEREST_LENGTH = 40;
 export const MAX_GROUP_BIRTHDAYS = 200;
 export const GROUP_ANNOUNCEMENT_HOUR = 9;
 
+/** Phase 5 — one shared gift pool per group. */
+export const MAX_GROUP_POOL_TITLE_LENGTH = 80;
+export const MAX_GROUP_POOL_CONTRIBUTIONS = 200;
+
 /** Gift title, note, price and list caps (Phase 2). */
 export const MAX_GIFT_TITLE_LENGTH = 100;
 export const MAX_GIFT_NOTE_LENGTH = 300;

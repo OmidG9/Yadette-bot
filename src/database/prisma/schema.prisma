@@ -307,8 +307,52 @@ model GroupChat {
 
   birthdays GroupBirthday[]
   logs      GroupAnnouncementLog[]
+  giftPool  GroupGiftPool?
 
   @@index([announcements])
+}
+
+/// Phase 5 — how contributions are shown to the rest of the group.
+enum GroupPoolPrivacy {
+  NAME_AMOUNT
+  NAME_ONLY
+  ANONYMOUS
+}
+
+/// A shared gift pool for one group at a time. Real payments are deliberately
+/// out of scope: members only record their share.
+model GroupGiftPool {
+  id                  String           @id @default(cuid())
+  groupId             String           @unique
+  title               String
+  targetAmount        Int
+  privacy             GroupPoolPrivacy @default(NAME_AMOUNT)
+  createdByTelegramId String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  group         GroupChat           @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  contributions GroupContribution[]
+
+  @@index([createdAt])
+}
+
+/// One member's share of a pool. `contributorTelegramId` is always stored so
+/// the member can update/remove their own share, even when the pool displays
+/// contributions anonymously.
+model GroupContribution {
+  id                    String   @id @default(cuid())
+  poolId                String
+  contributorTelegramId String
+  displayName           String
+  amount                Int
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  pool GroupGiftPool @relation(fields: [poolId], references: [id], onDelete: Cascade)
+
+  @@unique([poolId, contributorTelegramId])
+  @@index([poolId])
 }
 
 /// One entry of the group's public birthday list.

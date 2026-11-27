@@ -1,7 +1,6 @@
 import type { Bot, MiddlewareFn } from 'grammy';
-import { env } from '../../config/env.js';
 import { featureFlags } from '../../config/feature-flags.js';
-import { t, type Language } from '../../shared/i18n/index.js';
+import { t } from '../../shared/i18n/index.js';
 import { isAppError } from '../../shared/errors/index.js';
 import { sendText } from '../helpers.js';
 import {
@@ -9,29 +8,11 @@ import {
   parseGroupCommand,
   parseGroupRemoveIndex,
 } from './group.commands.js';
+import { groupLang, isGroupAdmin, isGroupChat } from './group.auth.js';
+import { handlePoolCommand } from './group-pool.js';
 import { groupOverviewText } from '../views/group.views.js';
 import type { AppContext } from '../context.js';
 import type { Services } from '../../container.js';
-
-const GROUP_TYPES = new Set(['group', 'supergroup']);
-
-function isGroup(ctx: AppContext): boolean {
-  return ctx.chat !== undefined && GROUP_TYPES.has(ctx.chat.type);
-}
-
-function groupLang(ctx: AppContext): Language {
-  return ctx.state?.lang ?? env.DEFAULT_LANGUAGE;
-}
-
-async function isGroupAdmin(ctx: AppContext): Promise<boolean> {
-  if (!ctx.chat || !ctx.from) return false;
-  try {
-    const member = await ctx.api.getChatMember(ctx.chat.id, ctx.from.id);
-    return member.status === 'creator' || member.status === 'administrator';
-  } catch {
-    return false;
-  }
-}
 
 async function sendOverview(ctx: AppContext, services: Services): Promise<void> {
   if (!ctx.chat) return;
@@ -129,7 +110,7 @@ export async function handleGroupCommand(
  */
 export function createGroupMiddleware(services: Services): MiddlewareFn<AppContext> {
   return async (ctx, next) => {
-    if (!isGroup(ctx)) {
+    if (!isGroupChat(ctx)) {
       await next();
       return;
     }
@@ -138,6 +119,13 @@ export function createGroupMiddleware(services: Services): MiddlewareFn<AppConte
 
     const text = ctx.message?.text?.trim();
     if (!text) return;
+
+    const startsPoolCommand =
+      text === '/pool' || text.startsWith('/pool ') || text.startsWith('/pool@');
+    if (startsPoolCommand) {
+      await handlePoolCommand(ctx, services, text);
+      return;
+    }
 
     const startsGroupCommand =
       text === '/start' ||
@@ -157,7 +145,7 @@ export function createGroupMiddleware(services: Services): MiddlewareFn<AppConte
 export function registerGroupUpdates(bot: Bot<AppContext>, services: Services): void {
   bot.on('my_chat_member', async (ctx) => {
     if (!featureFlags.isEnabled('groups')) return;
-    if (!ctx.chat || !GROUP_TYPES.has(ctx.chat.type)) return;
+    if (!ctx.chat || !isGroupChat(ctx)) return;
 
     const status = ctx.myChatMember.new_chat_member.status;
     const chatId = String(ctx.chat.id);

@@ -47,6 +47,11 @@ export function personDetailsKeyboard(
       .row();
   }
 
+  // Phase 7 — the combined profile: birthday history and interest timeline.
+  if (featureFlags.isEnabled('personalization')) {
+    keyboard.text(t('buttons.history', lang), personCallback('history', personId)).row();
+  }
+
   keyboard
     .text(t('buttons.editReminders', lang), personCallback('reminders', personId))
     .row()

@@ -3,6 +3,7 @@ import { t } from '../../shared/i18n/index.js';
 import { featureFlags } from '../../config/feature-flags.js';
 import { currentJalaliDate, normalizeDigits, toPersianDigits } from '../../shared/utils/date.js';
 import { ValidationError } from '../../shared/errors/index.js';
+import { escapeHtml, truncate } from '../../shared/utils/text.js';
 import { ackCallback, editOrSend, sendText } from '../helpers.js';
 import { cancelKeyboard } from '../keyboards/reminder.js';
 import { giftKeyboard } from '../keyboards/gift.js';
@@ -12,13 +13,17 @@ import type { Services } from '../../container.js';
 import type { AppContext } from '../context.js';
 import type { FlowDefinition, FlowState } from './flow.js';
 import type { FlowStore } from './flow.store.js';
+import type { GiftOverview } from '../../modules/gifts/gift.types.js';
 
 const dataSchema = z.object({ personId: z.string().min(1) });
 
 export const GIFT_FLOW = 'gift';
 type GiftStep = 'wishlist' | 'add' | 'budget' | 'remove';
 
-const PROMPTS: Record<Exclude<GiftStep, 'remove'>, 'gifts.askWishlist' | 'gifts.askGift' | 'gifts.askBudget'> = {
+const PROMPTS: Record<
+  Exclude<GiftStep, 'remove'>,
+  'gifts.askWishlist' | 'gifts.askGift' | 'gifts.askBudget'
+> = {
   wishlist: 'gifts.askWishlist',
   add: 'gifts.askGift',
   budget: 'gifts.askBudget',
@@ -30,6 +35,43 @@ function readPersonId(state: FlowState): string {
   return parsed.data.personId;
 }
 
+/**
+ * §9.3 — annotates every static idea that is similar to a past gift. The
+ * warning is computed here so every re-render of the gift screen carries it.
+ */
+async function overviewText(
+  ctx: AppContext,
+  services: Services,
+  overview: GiftOverview,
+): Promise<string> {
+  const warnings = new Map<string, string[]>();
+
+  for (const idea of overview.ideas) {
+    const similar = await services.personalization.similarGifts(
+      ctx.state.user.id,
+      overview.person.id,
+      idea.title,
+    );
+    if (similar.length > 0) warnings.set(idea.title, similar);
+  }
+
+  return giftOverviewText(overview, ctx.state.lang, warnings);
+}
+
+/** One line to lead a confirmation when the new title matches past gifts. */
+async function similarityLead(
+  ctx: AppContext,
+  services: Services,
+  personId: string,
+  title: string,
+): Promise<string> {
+  const similar = await services.personalization.similarGifts(ctx.state.user.id, personId, title);
+  if (similar.length === 0) return '';
+  return t('personalization.similarTitle', ctx.state.lang, {
+    titles: similar.map((item) => escapeHtml(truncate(item, 40))).join('، '),
+  });
+}
+
 /** The shared renderer for every entry point that returns to the gift screen. */
 export async function showGiftScreen(
   ctx: AppContext,
@@ -39,7 +81,7 @@ export async function showGiftScreen(
 ): Promise<void> {
   const overview = await services.gifts.getOverview(ctx.state.user.id, personId);
   void services.analytics.track(ctx.state.user.id, 'feature_gifts');
-  const text = giftOverviewText(overview, ctx.state.lang);
+  const text = await overviewText(ctx, services, overview);
   await editOrSend(ctx, lead ? `${lead}\n\n${text}` : text, giftKeyboard(overview, ctx.state.lang));
 }
 
@@ -124,10 +166,15 @@ export function createGiftFlow(services: Services, store: FlowStore): FlowDefini
           void services.analytics.track(ctx.state.user.id, 'gift_wishlist_added', {
             hasPrice: price !== null,
           });
+          const lead = await similarityLead(ctx, services, personId, title);
           await store.clear(ctx.state.user.id);
           await editOrSend(
             ctx,
-            `${t('gifts.addedWishlist', lang)}\n\n${giftOverviewText(overview, lang)}`,
+            `${lead ? `${lead}\n` : ''}${t('gifts.addedWishlist', lang)}\n\n${await overviewText(
+              ctx,
+              services,
+              overview,
+            )}`,
             giftKeyboard(overview, lang),
           );
           return { next: null };
@@ -159,10 +206,15 @@ export function createGiftFlow(services: Services, store: FlowStore): FlowDefini
           void services.analytics.track(ctx.state.user.id, 'gift_recorded', {
             hasYear: year !== null,
           });
+          const lead = await similarityLead(ctx, services, personId, title);
           await store.clear(ctx.state.user.id);
           await editOrSend(
             ctx,
-            `${t('gifts.addedGift', lang)}\n\n${giftOverviewText(overview, lang)}`,
+            `${lead ? `${lead}\n` : ''}${t('gifts.addedGift', lang)}\n\n${await overviewText(
+              ctx,
+              services,
+              overview,
+            )}`,
             giftKeyboard(overview, lang),
           );
           return { next: null };
@@ -188,7 +240,7 @@ export function createGiftFlow(services: Services, store: FlowStore): FlowDefini
           await store.clear(ctx.state.user.id);
           await editOrSend(
             ctx,
-            `${t('gifts.budgetSaved', lang)}\n\n${giftOverviewText(overview, lang)}`,
+            `${t('gifts.budgetSaved', lang)}\n\n${await overviewText(ctx, services, overview)}`,
             giftKeyboard(overview, lang),
           );
           return { next: null };
@@ -221,7 +273,7 @@ export function createGiftFlow(services: Services, store: FlowStore): FlowDefini
           await store.clear(ctx.state.user.id);
           await editOrSend(
             ctx,
-            `${t('gifts.removed', lang)}\n\n${giftOverviewText(overview, lang)}`,
+            `${t('gifts.removed', lang)}\n\n${await overviewText(ctx, services, overview)}`,
             giftKeyboard(overview, lang),
           );
           return { next: null };

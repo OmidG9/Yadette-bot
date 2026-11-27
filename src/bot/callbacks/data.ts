@@ -75,6 +75,7 @@ const PERSON_ACTIONS = [
   'gifts',
   'checklist',
   'dates',
+  'history',
 ] as const;
 
 /** The three mini-flows behind the gift screen. */

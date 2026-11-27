@@ -30,6 +30,8 @@ import { PrismaGroupPoolRepository } from './modules/groups/group-pool.repositor
 import { GroupPoolService } from './modules/groups/group-pool.service.js';
 import { PrismaPlannerRepository } from './modules/planner/planner.repository.js';
 import { PlannerService } from './modules/planner/planner.service.js';
+import { PrismaPersonalizationRepository } from './modules/personalization/personalization.repository.js';
+import { PersonalizationService } from './modules/personalization/personalization.service.js';
 
 export interface Services {
   users: UserService;
@@ -47,6 +49,7 @@ export interface Services {
   groups: GroupService;
   groupPools: GroupPoolService;
   planner: PlannerService;
+  personalization: PersonalizationService;
   ai: AIService;
 }
 
@@ -73,6 +76,7 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
   const groupPoolRepository = new PrismaGroupPoolRepository(prisma);
   const groupService = new GroupService(groupRepository, env.DEFAULT_TIMEZONE);
   const plannerRepository = new PrismaPlannerRepository(prisma);
+  const personalizationRepository = new PrismaPersonalizationRepository(prisma);
   const flowStore = new PrismaFlowStore(prisma);
   const analytics = new AnalyticsService(
     env.ANALYTICS_ENABLED ? new PrismaAnalyticsRepository(prisma) : null,
@@ -89,15 +93,25 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
       : null,
   );
 
-  const personService = new PersonService(personRepository, reminderRepository, {
-    canAddPerson: (userId, currentCount) =>
-      featureFlags.isEnabled('payments')
-        ? planService.canAddPerson(userId, currentCount)
-        : Promise.resolve(true),
-  });
+  const personService = new PersonService(
+    personRepository,
+    reminderRepository,
+    {
+      canAddPerson: (userId, currentCount) =>
+        featureFlags.isEnabled('payments')
+          ? planService.canAddPerson(userId, currentCount)
+          : Promise.resolve(true),
+    },
+    personalizationRepository,
+  );
   const settingsService = new SettingsService(settingsRepository);
   const birthdayService = new BirthdayService(personRepository, userRepository);
   const giftService = new GiftService(giftRepository, personService);
+  const personalizationService = new PersonalizationService(
+    personalizationRepository,
+    personService,
+    giftService,
+  );
 
   // Phase 3: the flag and a key are both required at composition time, so the
   // AI UI stays hidden instead of exposing buttons that can only fail. The
@@ -167,6 +181,7 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
     groups: groupService,
     groupPools: new GroupPoolService(groupPoolRepository, groupService),
     planner: new PlannerService(plannerRepository, personService),
+    personalization: personalizationService,
     ai: aiService,
   };
 

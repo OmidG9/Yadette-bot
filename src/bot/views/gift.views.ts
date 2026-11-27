@@ -76,9 +76,14 @@ function historyLines(overview: GiftOverview, lang: Language): string[] {
  * The whole gift screen in one message.
  *
  * Ideas come first because that is the question the user came with ("what should
- * I buy?"); the lists below are the memory that makes next year easier.
+ * I buy?"); the lists below are the memory that makes next year easier. Ideas
+ * similar to a past gift carry the §9.3 avoidance warning.
  */
-export function giftOverviewText(overview: GiftOverview, lang: Language): string {
+export function giftOverviewText(
+  overview: GiftOverview,
+  lang: Language,
+  similarByIdea?: Map<string, string[]>,
+): string {
   const parts = [
     t('gifts.title', lang, { name: escapeHtml(overview.person.name) }),
     t('gifts.budgetLabel', lang, { value: budgetLine(overview, lang) }),
@@ -93,6 +98,14 @@ export function giftOverviewText(overview: GiftOverview, lang: Language): string
         reason: escapeHtml(idea.reason),
       }),
     );
+    const similar = similarByIdea?.get(idea.title);
+    if (similar && similar.length > 0) {
+      parts.push(
+        t('personalization.similarTitle', lang, {
+          titles: similar.map((title) => escapeHtml(truncate(title, 40))).join('، '),
+        }),
+      );
+    }
   }
 
   parts.push('', t('gifts.wishlistTitle', lang), ...wishlistLines(overview, lang));

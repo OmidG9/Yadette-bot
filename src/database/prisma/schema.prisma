@@ -144,6 +144,7 @@ model Person {
   giftBudget       GiftBudget?
   checklist        ChecklistTask[]
   importantDates   ImportantDate[]
+  interestChanges  InterestChange[]
 
   @@index([userId, deletedAt])
   @@index([userId, name])
@@ -504,4 +505,19 @@ model ImportantDate {
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@index([personId, month, day])
+}
+
+/// Phase 7 — one interest mutation: which titles were added/removed at once.
+/// The timeline of these rows is the "preference evolution" (§9.2); only the
+/// titles are stored, never the Telegram user.
+model InterestChange {
+  id        String   @id @default(cuid())
+  personId  String
+  added     String[]
+  removed   String[]
+  changedAt DateTime @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId, changedAt])
 }

@@ -4,6 +4,7 @@ import type { AppContext } from '../context.js';
 import { editOrSend, sendText } from '../helpers.js';
 import { showGiftScreen } from '../conversations/gift.js';
 import { showChecklistScreen, showDatesScreen } from '../conversations/planner.screens.js';
+import { showHistoryScreen } from '../conversations/personalization.screens.js';
 import { personDetailsKeyboard } from '../keyboards/person.js';
 import { confirmKeyboard, interestsKeyboard, reminderKeyboard } from '../keyboards/reminder.js';
 import { reminderSettingsText } from '../views/reminder.views.js';
@@ -109,6 +110,13 @@ export async function handlePersonCallback(
       if (!featureFlags.isEnabled('planner')) return false;
       await deps.flowStore?.clear(userId);
       await showDatesScreen(ctx, services, personId);
+      return true;
+    }
+
+    case 'person:history': {
+      if (!featureFlags.isEnabled('personalization')) return false;
+      await deps.flowStore?.clear(userId);
+      await showHistoryScreen(ctx, services, personId);
       return true;
     }
 

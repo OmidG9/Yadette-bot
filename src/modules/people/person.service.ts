@@ -7,6 +7,7 @@ import { NotFoundError, PlanLimitError, ValidationError } from '../../shared/err
 import { cleanName, cleanNotes, parseInterests } from '../../shared/utils/text.js';
 import { isValidBirthdayRule, type BirthdayRule } from '../birthdays/birthday.calc.js';
 import type {
+  InterestHistoryRecorder,
   InterestRecord,
   PersonRecord,
   PersonRepository,
@@ -52,6 +53,7 @@ export class PersonService {
     private readonly people: PersonRepository,
     private readonly deliveryState?: DeliveryStateResetter,
     private readonly limits?: PersonLimitPolicy,
+    private readonly interestHistory?: InterestHistoryRecorder,
   ) {}
 
   /**
@@ -217,6 +219,7 @@ export class PersonService {
     }
 
     await this.people.addInterests(personId, fresh);
+    await this.interestHistory?.recordInterestChange(person.id, fresh, []);
     return { person: await this.getForUser(userId, personId), added: fresh };
   }
 
@@ -229,6 +232,7 @@ export class PersonService {
     const interest = person.interests.find((item) => item.id === interestId);
     if (!interest) throw new NotFoundError('Interest', { interestId });
     await this.people.removeInterest(interestId, personId);
+    await this.interestHistory?.recordInterestChange(person.id, [], [interest.title]);
     return interest;
   }
 
@@ -237,9 +241,24 @@ export class PersonService {
     personId: string,
     rawTitles: string,
   ): Promise<PersonWithReminders> {
-    await this.getForUser(userId, personId);
+    const current = await this.getForUser(userId, personId);
     const titles = parseInterests(rawTitles);
     await this.people.replaceInterests(personId, titles);
+
+    const currentTitles = current.interests.map((item) => item.title.toLocaleLowerCase('fa'));
+    const nextTitles = titles.map((title) => title.toLocaleLowerCase('fa'));
+    const added = titles.filter((title) => !currentTitles.includes(title.toLocaleLowerCase('fa')));
+    const removed = current.interests.filter(
+      (item) => !nextTitles.includes(item.title.toLocaleLowerCase('fa')),
+    );
+    if (added.length > 0 || removed.length > 0) {
+      await this.interestHistory?.recordInterestChange(
+        personId,
+        added,
+        removed.map((item) => item.title),
+      );
+    }
+
     return this.getForUser(userId, personId);
   }
 }

@@ -76,6 +76,11 @@ const flagDefinitions = {
     defaultOn: true,
     description: 'Birthday checklists and important dates.',
   },
+  personalization: {
+    env: 'PERSONALIZATION_ENABLED',
+    defaultOn: true,
+    description: 'Birthday history, interest timeline and gift-avoidance warnings.',
+  },
   ai: { env: 'AI_ENABLED', defaultOn: false, description: 'AI gift and message suggestions.' },
 } as const;
 

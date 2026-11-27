@@ -68,3 +68,13 @@ export interface PersonRepository {
   removeInterest(interestId: string, personId: string): Promise<boolean>;
   replaceInterests(personId: string, titles: string[]): Promise<InterestRecord[]>;
 }
+
+/**
+ * Phase 7 — records one interest mutation for the preference timeline (§9.2).
+ *
+ * The people module only knows this narrow contract; the personalization
+ * module implements it. A no-op change (both lists empty) is never recorded.
+ */
+export interface InterestHistoryRecorder {
+  recordInterestChange(personId: string, added: string[], removed: string[]): Promise<void>;
+}

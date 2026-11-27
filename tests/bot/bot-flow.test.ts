@@ -19,11 +19,13 @@ import { FakeAnalyticsRepository } from '../helpers/fake-analytics.repository.js
 import { GroupService } from '../../src/modules/groups/group.service.js';
 import { GroupPoolService } from '../../src/modules/groups/group-pool.service.js';
 import { PlannerService } from '../../src/modules/planner/planner.service.js';
+import { PersonalizationService } from '../../src/modules/personalization/personalization.service.js';
 import { AIService } from '../../src/modules/ai/ai.service.js';
 import { FakeAIUsageRepository } from '../helpers/fake-ai.repository.js';
 import { FakeGroupRepository } from '../helpers/fake-group.repository.js';
 import { FakeGroupPoolRepository } from '../helpers/fake-group-pool.repository.js';
 import { FakePlannerRepository } from '../helpers/fake-planner.repository.js';
+import { FakePersonalizationRepository } from '../helpers/fake-personalization.repository.js';
 import { FakeGiftRepository } from '../helpers/fake-gift.repository.js';
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
 import {
@@ -48,6 +50,7 @@ import {
   calendarExportCallback,
   calendarMonthCallback,
   datesAddCallback,
+  addInterestCallback,
   flowBackCallback,
   giftActionCallback,
   navCallback,
@@ -289,6 +292,7 @@ async function buildBot(options?: {
   plans: PlanService;
   flowStore: MemoryFlowStore;
   aiUsage: FakeAIUsageRepository;
+  personalization: FakePersonalizationRepository;
 }> {
   const people = new FakePersonRepository();
   const users = new FakeUserRepository([fakeUser()]);
@@ -296,7 +300,8 @@ async function buildBot(options?: {
   const billing = new FakeBillingRepository();
   const plans = new PlanService(billing);
   const flowStore = new MemoryFlowStore();
-  const personService = new PersonService(people, undefined, plans);
+  const personalizationRepository = new FakePersonalizationRepository();
+  const personService = new PersonService(people, undefined, plans, personalizationRepository);
   const groupService = new GroupService(new FakeGroupRepository(), 'Asia/Tehran');
   const settingsService = new SettingsService(new MemorySettingsRepository());
   // The real hydrate middleware always finds a User row with settings; seed the
@@ -304,6 +309,11 @@ async function buildBot(options?: {
   await settingsService.setRemindersEnabled('user1', true);
   const birthdayService = new BirthdayService(people, users);
   const giftService = new GiftService(new FakeGiftRepository(), personService);
+  const personalizationService = new PersonalizationService(
+    personalizationRepository,
+    personService,
+    giftService,
+  );
   const aiUsage = new FakeAIUsageRepository();
 
   const aiService = new AIService({
@@ -348,6 +358,7 @@ async function buildBot(options?: {
     groups: groupService,
     groupPools: new GroupPoolService(new FakeGroupPoolRepository(), groupService),
     planner: new PlannerService(new FakePlannerRepository(), personService),
+    personalization: personalizationService,
     ai: aiService,
   };
 
@@ -361,7 +372,17 @@ async function buildBot(options?: {
   // `ctx.me` is read by the nav handlers, so the bot has to know itself first.
   await bot.init();
 
-  return { bot, telegram, people, reminders, billing, plans, flowStore, aiUsage };
+  return {
+    bot,
+    telegram,
+    people,
+    reminders,
+    billing,
+    plans,
+    flowStore,
+    aiUsage,
+    personalization: personalizationRepository,
+  };
 }
 
 /** A person whose birthday is today, so they land in the «🔴 امروز» bucket. */
@@ -1216,6 +1237,57 @@ describe('birthday planner', () => {
     expect(telegram.lastText()).toContain('سالگرد ازدواج');
     expect(telegram.lastText()).toContain('ثبت شد');
     expect(telegram.lastText()).toContain('۱۵ سال');
+  });
+});
+
+describe('smart personalization', () => {
+  it('records interest changes and renders the profile history', async () => {
+    const { bot, telegram, people } = await buildBot();
+    const person = await people.create({
+      userId: 'user1',
+      name: 'سارا',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: null,
+      interests: ['گیم'],
+    });
+
+    await bot.handleUpdate(callbackUpdate(personCallback('gifts', person.id)));
+    await bot.handleUpdate(callbackUpdate(giftActionCallback('add', person.id)));
+    await bot.handleUpdate(messageUpdate('هدفون | ۱۴۰۳'));
+    expect(telegram.lastText()).toContain('هدفون');
+
+    await bot.handleUpdate(callbackUpdate(addInterestCallback(person.id)));
+    await bot.handleUpdate(messageUpdate('عکاسی'));
+
+    await bot.handleUpdate(callbackUpdate(personCallback('history', person.id)));
+
+    const text = telegram.lastText();
+    expect(text).toContain('پروفایل و تاریخچهٔ سارا');
+    expect(text).toContain('۱۴۰۳');
+    expect(text).toContain('هدفون');
+    expect(text).toContain('+عکاسی');
+  });
+
+  it('warns when a wishlist item is similar to a past gift', async () => {
+    const { bot, telegram, people, personalization } = await buildBot();
+    const person = await people.create({
+      userId: 'user1',
+      name: 'سارا',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: null,
+      interests: [],
+    });
+
+    personalization.addGiftTitle(person.id, 'هدفون سونی');
+
+    await bot.handleUpdate(callbackUpdate(personCallback('gifts', person.id)));
+    await bot.handleUpdate(callbackUpdate(giftActionCallback('wishlist', person.id)));
+    await bot.handleUpdate(messageUpdate('هدفون بلوتوثی'));
+
+    expect(telegram.lastText()).toContain('مشابه کادوی قبلی');
+    expect(telegram.lastText()).toContain('هدفون سونی');
   });
 });
 

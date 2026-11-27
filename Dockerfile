@@ -12,6 +12,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
+COPY webapp ./webapp
 
 # The Prisma client is generated inside the image, so the host toolchain
 # (and its query engine cache) never has to match.
@@ -39,6 +40,7 @@ COPY --from=prod-deps /app/dist ./dist
 COPY --from=prod-deps /app/package.json ./package.json
 # Schema + migrations are kept for `prisma db push`-style tooling and inspection.
 COPY --from=build /app/src/database/prisma ./src/database/prisma
+COPY --from=build /app/webapp ./webapp
 
 USER node
 

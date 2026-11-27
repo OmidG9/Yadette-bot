@@ -29,6 +29,7 @@ import {
   birthdayYearKeyboard,
 } from '../../src/bot/keyboards/birthday.js';
 import { interestPresetKeyboard, namePresetKeyboard } from '../../src/bot/keyboards/quick-pick.js';
+import { giftKeyboard } from '../../src/bot/keyboards/gift.js';
 import { calendarKeyboard } from '../../src/bot/views/calendar.views.js';
 import { allFlagsOn, flagsExcept } from '../helpers/feature-flags.js';
 import type { UserSettings } from '../../src/modules/settings/settings.repository.js';
@@ -36,6 +37,7 @@ import type { ReminderRecord } from '../../src/modules/reminders/reminder.types.
 import type { InterestRecord, PersonWithReminders } from '../../src/modules/people/person.types.js';
 import type { UpcomingBirthday } from '../../src/modules/birthdays/birthday.types.js';
 import type { BirthdayMonth } from '../../src/modules/birthdays/calendar.js';
+import type { GiftOverview } from '../../src/modules/gifts/gift.types.js';
 
 const personId = 'clx1234567890abcdefghijklm';
 
@@ -95,6 +97,22 @@ const upcoming = (id: string, name: string): UpcomingBirthday => {
     daysUntil: 3,
     age: 24,
   };
+};
+
+const giftOverview: GiftOverview = {
+  person: upcoming('a1', 'سارا').person,
+  wishlist: [
+    {
+      id: 'wish1',
+      personId: 'a1',
+      title: 'کتاب',
+      price: 500_000,
+      createdAt: new Date(0),
+    },
+  ],
+  history: [],
+  budget: { personId: 'a1', min: 500_000, max: 2_000_000, updatedAt: new Date(0) },
+  ideas: [{ title: 'کتاب چاپی', reason: 'برای علاقه به کتاب' }],
 };
 
 /** URL buttons carry no `callback_data` and never reach the parser. */
@@ -168,9 +186,19 @@ const KEYBOARDS: [string, unknown][] = [
     'welcomeKeyboard (no username)',
     welcomeKeyboard({ username: undefined, lang: 'fa', flags: allFlagsOn() }),
   ],
+  [
+    'welcomeKeyboard (mini app)',
+    welcomeKeyboard({
+      username: 'yadetteBot',
+      lang: 'fa',
+      flags: allFlagsOn(),
+      webAppUrl: 'https://bot.example.com/app',
+    }),
+  ],
   ['personDetailsKeyboard (with interests)', personDetailsKeyboard(personId, 'fa', true)],
   ['personDetailsKeyboard (without interests)', personDetailsKeyboard(personId, 'fa', false)],
   ['personEditKeyboard', personEditKeyboard(personId)],
+  ['giftKeyboard', giftKeyboard(giftOverview, 'fa')],
   ['listKeyboard (empty)', listKeyboard([])],
   [
     'listKeyboard (three people)',
@@ -181,6 +209,7 @@ const KEYBOARDS: [string, unknown][] = [
   ['interestsKeyboard (empty)', interestsKeyboard(personId, [])],
   ['interestsKeyboard', interestsKeyboard(personId, [interest('i1', 'فوتبال')])],
   ['settingsKeyboard', settingsKeyboard(settings)],
+  ['settingsKeyboard (admin)', settingsKeyboard(settings, 'fa', undefined, true)],
   ['timezoneKeyboard', timezoneKeyboard('Asia/Tehran')],
   ['deleteDataKeyboard', deleteDataKeyboard()],
   ['confirmKeyboard', confirmKeyboard('settings:data:yes', 'settings:data:no')],

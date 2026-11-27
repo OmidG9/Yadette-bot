@@ -28,6 +28,7 @@
     "db:push": "prisma db push",
     "db:studio": "prisma studio",
     "db:check-search-folding": "tsx scripts/check-search-backfill.ts",
+    "webapp:preview": "tsx scripts/miniapp-preview.ts",
     "validate": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
     "validate:full": "pnpm typecheck && pnpm lint && pnpm test:all && pnpm build"
   },

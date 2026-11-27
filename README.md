@@ -2,7 +2,7 @@
 
 > دستیار تلگرامی یادته — تولد آدم‌های مهم زندگیت رو فراموش نکن.
 
-یک ربات Telegram برای ثبت تولدها (شمسی)، یادآوری ۷/۳/۱ روز قبل و روز تولد، نگهداری علایق و یادداشت هر شخص.
+یک ربات Telegram برای ثبت تولدها (شمسی)، یادآوری ۷/۳/۱ روز قبل و روز تولد، نگهداری علایق و یادداشت هر شخص، و دفتر هدیه (ایده، ویشلیست، تاریخچه و بودجه) — به‌همراه مینی‌اپ داخل تلگرام برای کاربر و ادمین.
 
 - بدون AI (در این نسخه) — فقط منطق قطعی و قابل تست
 - تاریخ‌ها کاملاً جلالی: «۱۸ مهر ۱۳۸۰» یا «۲ آبان» (بدون سال)
@@ -27,6 +27,8 @@ docker compose up -d --build
 ```
 
 compose سه سرویس دارد: `db` (PostgreSQL 16 با healthcheck)، `migrate` (یک‌بار `prisma migrate deploy` می‌زند و تمام می‌شود) و `bot` که بعد از موفقیت migration بالا می‌آید. ایمیج چندمرحله‌ای است: build، migrate، prod-deps و runtime؛ در runtime فقط dev dependencyها حذف شده‌اند، کاربر `node` است و `tini` برای مدیریت سیگنال‌ها استفاده می‌شود.
+
+پورت‌های دیتابیس و سرویس‌های HTTP به‌صورت پیش‌فرض فقط روی `127.0.0.1` باز می‌شوند و لاگ‌ها چرخش دارند. برای استقرار روی Ubuntu + aaPanel، [`docs/DEPLOY.md`](docs/DEPLOY.md) و پوشهٔ [`deploy/`](deploy) را ببین.
 
 هشت feature flag در `.env` قابل تنظیم‌اند و همگی صریحاً به سرویس `bot` پاس داده می‌شوند — compose فقط متغیرهایی را که در بخش `environment` نوشته شده‌اند به کانتینر می‌برد. `docker compose down` و `docker stop` سیگنال `SIGTERM` می‌فرستند و ربات قبل از خروج زمان‌بند را متوقف و اتصال دیتابیس را می‌بندد.
 
@@ -165,6 +167,9 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 | [`docs/MONETIZATION-PLAN.md`](docs/MONETIZATION-PLAN.md) | پلن کسب درآمد: سه طرح Free/Plus/Family، affiliate و اقتصاد واحد |
 | [`docs/PAYMENTS-SETUP.md`](docs/PAYMENTS-SETUP.md) | راهنمای اتصال Sandbox، Telegram Stars، زرین‌پال، کارت‌به‌کارت و کریپتو |
 | [`docs/CALENDAR-FEED.md`](docs/CALENDAR-FEED.md) | لینک عمومی تقویم، فید `webcal`، Reverse Proxy و نکات امنیتی |
+| [`docs/ANALYTICS.md`](docs/ANALYTICS.md) | رویدادهای بی‌نام، `/stats` ادمین، فرمول نگهداشت و حریم خصوصی |
+| [`docs/MINIAPP.md`](docs/MINIAPP.md) | مینی‌اپ تلگرام: فعال‌سازی، Reverse Proxy، احراز هویت و پیش‌نمایش |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) | استقرار روی Ubuntu + aaPanel، بدون دامنه و بدون دست‌زدن به فایروال پنل |
 | [`docs/load-test-results.md`](docs/load-test-results.md) | آخرین نتیجهٔ تست بار ۱۰٬۰۰۰ کاربر روی PostgreSQL واقعی |
 | [`Prompts/Yadette — Product Roadmap & Development Phases.md`](Prompts/Yadette%20%E2%80%94%20Product%20Roadmap%20%26%20Development%20Phases.md) | نقشه راه اصلی محصول (P0 تا P11) |
 
@@ -172,7 +177,7 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 
 سه طرح وجود دارد:
 
-- **Free:** تا ۱۰ نفر، یادآوری تلگرام.
+- **Free:** تا ۱۰ نفر، یادآوری تلگرام، ایده/ویشلیست/تاریخچه هدیه.
 - **Plus:** افراد نامحدود + خروجی تقویم گوشی به‌شکل لینک عمومی یا فایل `.ics`، با آلارم (۷ روز قبل، ۱ روز قبل، صبح تولد).
 - **Family:** تا ۵ حساب با یک پرداخت و لینک دعوت.
 
@@ -181,10 +186,23 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 ```bash
 /plans          # طرح‌ها و پرداخت
 /payments       # صف پرداخت دستی، فقط برای ADMIN_TELEGRAM_IDS
+/stats          # گزارش آنالیتیکس، فقط برای ADMIN_TELEGRAM_IDS
+/admin          # بررسی ادمین بودن و نمایش آیدی عددی تلگرام
+/app            # باز کردن مینی‌اپ (وقتی WEBAPP_BASE_URL تنظیم شده باشد)
 ```
+
+بعد از تغییر `ADMIN_TELEGRAM_IDS` ربات را یک‌بار ری‌استارت کن؛ منوی دستورات و دکمهٔ «📊 آمار» در تنظیمات فقط بعد از ری‌استارت ظاهر می‌شوند.
+
+آنالیتیکس بی‌نام است (HMAC شناسهٔ کاربر، بدون اسم/یادداشت/متن پیام) و با `ANALYTICS_ENABLED=false` کامل خاموش می‌شود. جزئیات: [`docs/ANALYTICS.md`](docs/ANALYTICS.md).
 
 ## فاز بعد
 
-ماژول‌های `gifts`، `groups`، `wishlist`، `messages` و `ai` به‌صورت غیرفعال رزرو شده‌اند. برای مقیاس افقی، `Scheduler` و `BirthdayReminderJob` طوری نوشته شده‌اند که جایگزینی با BullMQ فقط تغییر محل اجرا باشد.
+فاز ۱ (تجربه کاربری و پایداری) کامل است: Feature Flag، داشبورد تولدهای نزدیک، جستجو، تقویم، Snooze و Health Check.
 
-فاز ۱ (تجربه کاربری و پایداری) کامل است: Feature Flag، داشبورد تولدهای نزدیک، جستجو، تقویم، Snooze و Health Check. طبق قانون Roadmap، تا دیدن رفتار واقعی کاربر وارد فاز ۲ نمی‌شویم. وضعیت دقیق در [`docs/ROADMAP-STATUS.md`](docs/ROADMAP-STATUS.md).
+فاز ۲ (Gift Intelligence) پیاده‌سازی شد: ایده‌های هدیه بر اساس علایق، ویشلیست، تاریخچه هدیه و بودجه؛ بدون AI و با منطق قطعی.
+
+فاز ۸ (Analytics) هم پیاده‌سازی شد: رویدادهای بی‌نام با HMAC، گزارش `/stats` برای ادمین، نرخ ارسال یادآوری و نگهداشت D1/D7/D30.
+
+**مینی‌اپ تلگرام** هم اضافه شد: یک SPA فارسی/RTL با طراحی تیره و شیشه‌ای برای خانه، افراد، تقویم، هدیه‌ها، تنظیمات و مرکز فرمان ادمین. فعال‌سازی و امنیت: [`docs/MINIAPP.md`](docs/MINIAPP.md).
+
+برای مقیاس افقی، `Scheduler` و `BirthdayReminderJob` طوری نوشته شده‌اند که جایگزینی با BullMQ فقط تغییر محل اجرا باشد. `groups`، `messages` و `ai` هنوز placeholder و پشت Feature Flag خاموش‌اند. وضعیت دقیق در [`docs/ROADMAP-STATUS.md`](docs/ROADMAP-STATUS.md).

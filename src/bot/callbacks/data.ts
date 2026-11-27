@@ -20,6 +20,7 @@ const RawCallbackSchema = z
     kind: z.string().min(1).max(48),
     personId: idSchema.optional(),
     interestId: idSchema.optional(),
+    itemId: idSchema.optional(),
     deliveryId: idSchema.optional(),
     days: daysSchema.optional(),
     year: jalaliYearSchema.optional(),
@@ -49,6 +50,7 @@ const NAV_TARGETS = [
   'search',
   'calendar',
   'health',
+  'stats',
 ] as const;
 
 const PERSON_ACTIONS = [
@@ -63,7 +65,12 @@ const PERSON_ACTIONS = [
   'del:no',
   'reminders',
   'interests',
+  'gifts',
 ] as const;
+
+/** The three mini-flows behind the gift screen. */
+const GIFT_ACTIONS = ['wishlist', 'add', 'budget', 'remove'] as const;
+type GiftAction = (typeof GIFT_ACTIONS)[number];
 
 /**
  * The field part of `person:edit:<field>:<personId>`.
@@ -133,6 +140,11 @@ function toCandidate(raw: string): Record<string, unknown> {
     case 'interest':
       // interest:del:<personId>:<interestId>
       return { kind: 'interest:del', personId: b, interestId: c };
+    case 'gift':
+      // gift:<wishlist|add|budget>:<personId> | gift:del:<personId>:<itemId>
+      return a === 'del'
+        ? { kind: 'gift:del', personId: b, itemId: c }
+        : { kind: `gift:${a ?? ''}`, personId: b };
     case 'flow': {
       // flow:person:save | flow:person:back | flow:person:next
       // | flow:interest:add:<personId>
@@ -215,6 +227,10 @@ export function parseCallbackData(raw: string | undefined): CallbackData | null 
       isOneOf(data.kind.slice(7), PERSON_ACTIONS) &&
       data.personId !== undefined) ||
     (data.kind === 'interest:del' && data.personId !== undefined && data.interestId !== undefined) ||
+    (data.kind.startsWith('gift:') &&
+      isOneOf(data.kind.slice(5), [...GIFT_ACTIONS, 'del']) &&
+      data.personId !== undefined &&
+      (data.kind !== 'gift:del' || data.itemId !== undefined)) ||
     (data.kind === 'flow:interest:add' && data.personId !== undefined) ||
     (data.kind === 'flow:person:save') ||
     (data.kind === 'flow:person:back') ||
@@ -265,6 +281,14 @@ export const personCallback = (action: string, personId: string): string =>
 export const interestDeleteCallback = (personId: string, interestId: string): string =>
   `interest:del:${personId}:${interestId}`;
 
+/** `gift:wishlist:<personId>` · `gift:add:<personId>` · `gift:budget:<personId>`. */
+export const giftActionCallback = (action: GiftAction, personId: string): string =>
+  `gift:${action}:${personId}`;
+
+/** `gift:del:<personId>:<itemId>` — removes one wishlist item. */
+export const giftRemoveCallback = (personId: string, itemId: string): string =>
+  `gift:del:${personId}:${itemId}`;
+
 export const reminderToggleCallback = (personId: string, days: number): string =>
   `reminder:toggle:${personId}:${days}`;
 
@@ -310,7 +334,8 @@ export const navCallback = (
     | 'dashboard'
     | 'search'
     | 'calendar'
-    | 'health',
+    | 'health'
+    | 'stats',
 ): string => `nav:${target}`;
 
 /** `cal:<year>:<month>` — an absolute Jalali month, so paging is stateless. */

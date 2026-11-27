@@ -4,7 +4,12 @@ import type { AppContext } from '../context.js';
 import { ackCallback, editOrSend } from '../helpers.js';
 import { listKeyboard } from '../keyboards/person.js';
 import { welcomeKeyboard } from '../keyboards/start.js';
-import { deleteDataKeyboard, settingsKeyboard, timezoneKeyboard } from '../keyboards/settings.js';
+import {
+  adminStatsKeyboard,
+  deleteDataKeyboard,
+  settingsKeyboard,
+  timezoneKeyboard,
+} from '../keyboards/settings.js';
 import {
   dataErasedText,
   deleteDataConfirmText,
@@ -16,12 +21,19 @@ import { upcomingListText } from '../views/person.views.js';
 import { dashboardText } from '../views/dashboard.views.js';
 import { calendarKeyboard, calendarText } from '../views/calendar.views.js';
 import { healthText, type HealthReport } from '../../modules/health/health.service.js';
+import { analyticsText } from '../views/analytics.views.js';
+import { env } from '../../config/env.js';
 import { featureFlags } from '../../config/feature-flags.js';
 import { toError } from '../../shared/errors/index.js';
 import { startAddPerson } from '../conversations/add-person.js';
 import { startSearch } from '../conversations/search.js';
 import { hydrateContext } from '../middleware/hydrate-user.js';
-import { exportCalendar, showFamily, showPlans } from './billing.callbacks.js';
+import {
+  exportCalendar,
+  isAdminTelegramId,
+  showFamily,
+  showPlans,
+} from './billing.callbacks.js';
 import type { FlowStore } from '../conversations/flow.store.js';
 import type { Services } from '../../container.js';
 
@@ -70,7 +82,16 @@ export async function handleNavCallback(
       const username = ctx.me.username;
       const text = welcomeText(user, false, peopleCount, lang);
       const body = username ? text : `${text}\n\n${t('start.ctaFallback', lang)}`;
-      await editOrSend(ctx, body, welcomeKeyboard({ username, lang, flags: featureFlags }));
+      await editOrSend(
+        ctx,
+        body,
+        welcomeKeyboard({
+          username,
+          lang,
+          flags: featureFlags,
+          webAppUrl: env.WEBAPP_BASE_URL || undefined,
+        }),
+      );
       return true;
     }
 
@@ -102,6 +123,7 @@ export async function handleNavCallback(
     case 'dashboard': {
       if (!featureFlags.isEnabled('dashboard')) return false;
       await ackCallback(ctx);
+      void services.analytics.track(ctx.state.user.id, 'feature_dashboard');
       const buckets = await services.birthdays.getDashboardForUser(ctx.state.user.id);
       if (!buckets) {
         await editOrSend(
@@ -111,6 +133,7 @@ export async function handleNavCallback(
             username: ctx.me.username,
             lang,
             flags: featureFlags,
+            webAppUrl: env.WEBAPP_BASE_URL || undefined,
           }),
         );
         return true;
@@ -122,6 +145,7 @@ export async function handleNavCallback(
           username: ctx.me.username,
           lang,
           flags: featureFlags,
+          webAppUrl: env.WEBAPP_BASE_URL || undefined,
         }),
       );
       return true;
@@ -131,6 +155,7 @@ export async function handleNavCallback(
     case 'search': {
       if (!featureFlags.isEnabled('search')) return false;
       await ackCallback(ctx);
+      void services.analytics.track(ctx.state.user.id, 'feature_search');
       await startSearch(ctx, flowStore);
       return true;
     }
@@ -139,6 +164,7 @@ export async function handleNavCallback(
     case 'calendar': {
       if (!featureFlags.isEnabled('calendar')) return false;
       await ackCallback(ctx);
+      void services.analytics.track(ctx.state.user.id, 'feature_calendar');
       await showCalendar(ctx, services);
       return true;
     }
@@ -161,6 +187,22 @@ export async function handleNavCallback(
     case 'about': {
       await ackCallback(ctx);
       await editOrSend(ctx, aboutText(lang));
+      return true;
+    }
+
+    // Admin-only product report. Reachable from the settings button and the
+    // scoped command menu; a stale button still answers with an explanation.
+    case 'stats': {
+      await ackCallback(ctx);
+      if (!isAdminTelegramId(ctx.from?.id)) {
+        await editOrSend(
+          ctx,
+          t('analytics.notAdmin', lang, { id: String(ctx.from?.id ?? '') }),
+        );
+        return true;
+      }
+      const report = await services.analytics.report();
+      await editOrSend(ctx, analyticsText(report, lang), adminStatsKeyboard(lang));
       return true;
     }
 
@@ -246,7 +288,7 @@ async function showSettings(
   await editOrSend(
     ctx,
     settingsText(settings, ctx.state.lang, notice, plan),
-    settingsKeyboard(settings, ctx.state.lang, plan),
+    settingsKeyboard(settings, ctx.state.lang, plan, isAdminTelegramId(ctx.from?.id)),
   );
 }
 
@@ -353,6 +395,8 @@ async function eraseAllData(ctx: AppContext, services: Services): Promise<void> 
   const deletedId = ctx.state.user.id;
 
   await services.users.deleteAccount(deletedId);
+  // Analytics rows have no foreign key (on purpose), so erasure is explicit.
+  await services.analytics.forgetUser(deletedId);
 
   // `ctx.state` still points at the deleted row, and a second tap on the
   // confirm button must land on a live user rather than fail.

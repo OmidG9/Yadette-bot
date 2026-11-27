@@ -155,6 +155,7 @@ describe('settings:data', () => {
         getOrCreate: () => Promise<{ user: UserRecord; created: boolean }>;
         markSeen: (id: string) => Promise<void>;
       };
+      analytics: { forgetUser: (id: string) => Promise<void> };
     };
   } {
     const deleted: string[] = [];
@@ -173,6 +174,7 @@ describe('settings:data', () => {
             touched.push(id);
           },
         },
+        analytics: { forgetUser: async () => undefined },
       },
     };
   }

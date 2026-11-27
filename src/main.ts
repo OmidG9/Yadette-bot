@@ -3,6 +3,7 @@ import { env } from './config/env.js';
 import { featureFlags } from './config/feature-flags.js';
 import { startPaymentCallbackServer } from './modules/billing/payment.callback-server.js';
 import { startCalendarFeedServer } from './modules/birthdays/calendar-feed.server.js';
+import { startMiniAppServer } from './modules/miniapp/miniapp.server.js';
 import { createContainer } from './container.js';
 import { createBot } from './bot/bot.js';
 import { sendText } from './bot/helpers.js';
@@ -48,7 +49,37 @@ async function main(): Promise<void> {
   if (featureFlags.isEnabled('payments')) {
     commands.push({ command: 'plans', description: t('commands.plans') });
   }
+  if (env.WEBAPP_BASE_URL) {
+    commands.push({ command: 'app', description: t('commands.app') });
+  }
   await bot.api.setMyCommands(commands);
+
+  // Telegram can show a different command list per chat. Admins get the
+  // operator commands here; an explicit order also makes `/admin` discoverable
+  // instead of asking an operator to guess a hidden command.
+  if (env.ADMIN_TELEGRAM_IDS.length > 0) {
+    const adminCommands = [
+      ...commands,
+      { command: 'stats', description: t('commands.stats') },
+      { command: 'admin', description: t('commands.admin') },
+      ...(featureFlags.isEnabled('payments')
+        ? [{ command: 'payments', description: t('commands.payments') }]
+        : []),
+    ];
+
+    for (const adminId of env.ADMIN_TELEGRAM_IDS) {
+      const chatId = Number(adminId);
+      if (!Number.isSafeInteger(chatId)) continue;
+      await bot.api
+        .setMyCommands(adminCommands, { scope: { type: 'chat', chat_id: chatId } })
+        .catch((error: unknown) => {
+          logger.warn(
+            { event: 'admin.commands.failed', adminId, err: toError(error) },
+            'could not set the admin command menu',
+          );
+        });
+    }
+  }
 
   const job = new BirthdayReminderJob({
     reminders: services.reminders,
@@ -56,6 +87,7 @@ async function main(): Promise<void> {
     bot,
     // §3.5 — off means the reminder carries no snooze button at all.
     canSnooze: featureFlags.isEnabled('snooze'),
+    analytics: services.analytics,
   });
   const scheduler = new Scheduler([job], env.REMINDER_CHECK_INTERVAL_MS);
   schedulerRef.probe = scheduler;
@@ -93,6 +125,27 @@ async function main(): Promise<void> {
     });
   }
 
+  // The Mini App is optional and only starts when a public URL is configured.
+  // Its menu button is the discoverable entry point inside Telegram.
+  let webAppServer: Server | null = null;
+  if (env.WEBAPP_BASE_URL) {
+    webAppServer = startMiniAppServer({ services, port: env.WEBAPP_PORT });
+    await bot.api
+      .setChatMenuButton({
+        menu_button: {
+          type: 'web_app',
+          text: 'یادته',
+          web_app: { url: env.WEBAPP_BASE_URL },
+        },
+      })
+      .catch((error: unknown) => {
+        logger.warn(
+          { event: 'webapp.menu.failed', err: toError(error) },
+          'could not set the Mini App menu button',
+        );
+      });
+  }
+
   // §3.6 — an operator can check the bot from Telegram, not only from a shell.
   if (featureFlags.isEnabled('healthCheck')) {
     bot.command('health', async (ctx) => {
@@ -125,6 +178,9 @@ async function main(): Promise<void> {
       }
       if (calendarFeedServer) {
         await new Promise<void>((resolve) => calendarFeedServer?.close(() => resolve()));
+      }
+      if (webAppServer) {
+        await new Promise<void>((resolve) => webAppServer?.close(() => resolve()));
       }
       await bot.stop().catch((error: unknown) => {
         logger.warn({ event: 'bot.stop.failed', err: toError(error) }, 'bot stop failed');

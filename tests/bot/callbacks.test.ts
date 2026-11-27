@@ -6,6 +6,8 @@ import {
   familyInviteCallback,
   familyLeaveCallback,
   familyRemoveCallback,
+  giftActionCallback,
+  giftRemoveCallback,
   interestDeleteCallback,
   navCallback,
   parseCallbackData,
@@ -48,6 +50,10 @@ describe('callback data round-trip', () => {
     });
   });
 
+  it('parses the admin report target', () => {
+    expect(parseCallbackData(navCallback('stats'))).toEqual({ kind: 'nav:stats' });
+  });
+
   it('parses timezones that contain a slash', () => {
     expect(parseCallbackData(timezoneCallback('Asia/Tehran'))).toEqual({
       kind: 'settings:tz:set',
@@ -71,6 +77,29 @@ describe('callback data round-trip', () => {
       kind: 'reminder:pending',
       days: 0,
     });
+  });
+
+  it('parses the gift screen actions', () => {
+    expect(parseCallbackData(personCallback('gifts', personId))).toEqual({
+      kind: 'person:gifts',
+      personId,
+    });
+
+    for (const action of ['wishlist', 'add', 'budget', 'remove'] as const) {
+      expect(parseCallbackData(giftActionCallback(action, personId))).toEqual({
+        kind: `gift:${action}`,
+        personId,
+      });
+    }
+
+    expect(parseCallbackData(giftRemoveCallback(personId, 'item123'))).toEqual({
+      kind: 'gift:del',
+      personId,
+      itemId: 'item123',
+    });
+
+    expect(parseCallbackData(`gift:del:${personId}`)).toBeNull();
+    expect(parseCallbackData(`gift:unknown:${personId}`)).toBeNull();
   });
 
   it('parses interest deletion and flow callbacks', () => {

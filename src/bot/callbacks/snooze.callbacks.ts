@@ -55,6 +55,7 @@ export async function handleSnoozeCallback(
     ...target,
     days,
   });
+  void services.analytics.track(ctx.state.user.id, 'reminder_snoozed', { daysBefore: days });
 
   await editOrSend(
     ctx,

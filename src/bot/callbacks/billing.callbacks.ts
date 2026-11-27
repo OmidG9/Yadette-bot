@@ -5,6 +5,7 @@ import { t } from '../../shared/i18n/index.js';
 import { logger } from '../../shared/logger/index.js';
 import { toError } from '../../shared/errors/index.js';
 import { escapeHtml } from '../../shared/utils/text.js';
+import { isAdminTelegramId } from '../../shared/utils/admin.js';
 import { ackCallback, editOrSend, sendText } from '../helpers.js';
 import {
   familyKeyboard,
@@ -42,9 +43,7 @@ export interface BillingDeps {
   flowStore: FlowStore;
 }
 
-export function isAdminTelegramId(telegramId: number | undefined): boolean {
-  return telegramId !== undefined && env.ADMIN_TELEGRAM_IDS.includes(String(telegramId));
-}
+export { isAdminTelegramId } from '../../shared/utils/admin.js';
 
 /** The plan picker. */
 export async function showPlans(ctx: AppContext, services: Services): Promise<void> {
@@ -202,6 +201,9 @@ export async function completeSandboxPayment(
     return;
   }
 
+  void services.analytics.track(ctx.state.user.id, 'payment_succeeded', {
+    plan: result.subscription.plan,
+  });
   const entitlements = await services.plans.getEntitlements(ctx.state.user.id);
   await editOrSend(
     ctx,
@@ -223,6 +225,7 @@ export async function exportCalendar(ctx: AppContext, services: Services): Promi
   const allowed = await services.plans.canExportCalendar(ctx.state.user.id);
 
   if (!allowed) {
+    void services.analytics.track(ctx.state.user.id, 'paywall_seen', { reason: 'calendar' });
     await editOrSend(ctx, calendarDeniedText(lang), plansKeyboard(
       await services.plans.getEntitlements(ctx.state.user.id),
       PLAN_OFFERS,
@@ -291,6 +294,7 @@ export async function handleBillingCallback(
   if (data.kind === 'plan:buy') {
     await ackCallback(ctx);
     if (!data.plan || !data.period) return false;
+    void services.analytics.track(ctx.state.user.id, 'upgrade_clicked', { plan: data.plan });
     await showPaymentMethods(ctx, data.plan, data.period, services);
     return true;
   }

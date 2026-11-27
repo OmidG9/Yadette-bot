@@ -21,6 +21,13 @@ export const MAX_NOTES_LENGTH = 1000;
 /** Maximum length of a single interest. */
 export const MAX_INTEREST_LENGTH = 40;
 
+/** Gift title, note, price and list caps (Phase 2). */
+export const MAX_GIFT_TITLE_LENGTH = 100;
+export const MAX_GIFT_NOTE_LENGTH = 300;
+export const MAX_GIFT_PRICE = 1_000_000_000;
+export const MAX_WISHLIST_ITEMS = 50;
+export const MAX_GIFT_RECORDS = 200;
+
 /**
  * Year used to store month/day-only birthdays (when the user does not know or
  * want to give the birth year). 2000 is a Gregorian leap year, so 29 February

@@ -1,9 +1,9 @@
 # Yadette — گزارش وضعیت توسعه (Roadmap Status Report)
 
 > **مرجع سند:** `Prompts/Yadette — Product Roadmap & Development Phases.md`
-> **تاریخ گزارش:** 2026-09-29
+> **تاریخ گزارش:** 2026-11-27
 > **نسخه پروژه:** `0.2.0`
-> **وضعیت کد:** typecheck ✅ · lint ✅ · unit test ✅ (458/458) · integration test ✅ (107/107) · build ✅ · CI ✅
+> **وضعیت کد:** typecheck ✅ · lint ✅ · unit test ✅ (510/510) · build ✅ · CI ✅ · integration test (روی دیتابیس تست محلی اجرا نشد)
 > **روش ممیزی:** بررسی کامل repository و تطبیق خط‌به‌خط با بندهای Roadmap
 
 > 🆕 **آدیت ۲۰۲۶-۱۱-۲۵ (تست بار و باگ‌یابی):** کل مسیر کاربر با ۱۰٬۰۰۰ کاربر همزمان و ۷۰٬۰۰۰ آپدیت روی PostgreSQL واقعی تست شد (۰ خطا، ۰ نشت داده) و ۱۰٬۰۰۰ یادآوری با دو worker همزمان دقیقاً یک‌بار ارسال شد. ۱۸ باگ/ریسک — از جمله اسکن O(users) در scheduler، ارسال برای شخص حذف‌شده، و بی‌اعتبار نشدن لاگ بعد از ویرایش تولد — رفع شد. جزئیات: [`BUGFIX-REPORT.md`](BUGFIX-REPORT.md) · نتیجهٔ بار: [`load-test-results.md`](load-test-results.md).
@@ -17,21 +17,21 @@
 ## ۱. خلاصه اجرایی
 
 ```text
-پیشرفت کل Roadmap (P0 → P11)   ████████████████████████████████████░░░░  34%
+پیشرفت کل Roadmap (P0 → P11)   ████████████████████████████████████████████████████████░░  55%
 ```
 
 | فاز | نام | وضعیت | درصد |
 |---|---|---|---|
 | P0 | MVP / Foundation | ✅ کامل | **100%** |
 | P1 | UX + Reliability | ✅ کامل | **100%** |
-| P2 | Gift System | ⬜ شروع نشده | 0% |
+| P2 | Gift System | ✅ کامل | **100%** |
 | P3 | AI Layer | ⬜ شروع نشده | 0% |
 | P4 | Group Birthday | ⬜ شروع نشده | 0% |
 | P5 | Group Gift Pool | ⬜ شروع نشده | 0% |
 | P6 | Birthday Planner | ⬜ شروع نشده | 0% |
 | P7 | Smart Personalization | ⬜ شروع نشده | 0% |
-| P8 | Analytics | ⬜ شروع نشده | 0% |
-| P9 | Web / Mini App | ⬜ شروع نشده | 0% |
+| P8 | Analytics | ✅ کامل | **100%** |
+| P9 | Web / Mini App | ✅ کامل | **100%** |
 | P10 | Monetization | 🟡 در حال اجرا | 40% |
 | P11 | Scale | 🟡 پایه‌گذاری‌شده | 15% |
 
@@ -51,7 +51,7 @@
 |---|---|---|
 | Typecheck | `pnpm typecheck` | ✅ PASS — ۰ خطا، ۰ warning (`strict` + `noUncheckedIndexedAccess`) |
 | Lint | `pnpm lint` | ✅ PASS — ۰ خطا (type-checked ruleset، `no-explicit-any: error`) |
-| Unit tests | `pnpm test` | ✅ PASS — **۳۱ فایل / ۳۹۲ تست / ۰ fail** |
+| Unit tests | `pnpm test` | ✅ PASS — **۴۰ فایل / ۵۱۰ تست / ۰ fail** |
 | Integration tests | `pnpm test:integration` | ✅ PASS — **۴ فایل / ۹۱ تست / ۰ fail** روی PostgreSQL ۱۸ واقعی |
 | Search folding parity | `pnpm db:check-search-folding` | ✅ PASS — ۱۳ نمونه، تطبیق کاملِ نرمال‌سازی TS و SQL |
 | Build | `pnpm build` | ✅ PASS — `prisma generate` + `tsc -p tsconfig.build.json` |
@@ -223,18 +223,20 @@ Roadmap §3.7 — Definition of Done:
 
 ---
 
-### فاز P2 — Gift System → **0%** ⬜
+### فاز P2 — Gift System → **100%** ✅
 
 | قابلیت | وضعیت | شواهد |
 |---|---|---|
-| Gift Ideas (4.1) | ❌ | فقط رابط خالی `modules/gifts/gift.service.ts:14` `suggestForPerson` |
-| Gift History (4.2) | ❌ | هیچ Model، هیچ جدول، هیچ سرویس |
-| Wishlist (4.3) | ❌ | فقط رابط خالی `modules/wishlist/wishlist.service.ts:14` |
-| Budget (4.4) | ❌ | صفر مورد `budget` در `src/` |
-| دسته‌بندی علاقه‌مندی (4.5) | ❌ | ۷ دسته Roadmap (Gaming/Books/Music/Sports/Technology/Fashion/Food) وجود ندارد |
-| Static Recommendation (4.5) | ❌ | — |
+| Gift Ideas (4.1) | ✅ | `modules/gifts/gift.catalog.ts` — دسته‌های قطعی بر اساس علایق، بدون AI |
+| Gift History (4.2) | ✅ | مدل `Gift` + `gift.repository.ts` + سرویس؛ ثبت عنوان/سال/یادداشت |
+| Wishlist (4.3) | ✅ | مدل `WishlistItem` + افزودن/حذف/نمایش در همان صفحهٔ هدیه |
+| Budget (4.4) | ✅ | مدل `GiftBudget` + محدودهٔ تومانی با اعتبارسنجی `min ≤ max` |
+| دسته‌بندی علاقه‌مندی (4.5) | ✅ | ۱۲ دستهٔ فارسی در `gift.catalog.ts` (گیم، کتاب، موسیقی، ورزش، تکنولوژی، سفر، قهوه، …) |
+| Static Recommendation (4.5) | ✅ | `suggestGifts()` — بدون شبکه/مدل، با نرمال‌سازی فارسی |
+| UI + Feature Flag | ✅ | دکمهٔ «🎁 هدیه‌ها» روی صفحهٔ شخص، پشت `GIFTS_ENABLED` (پیش‌فرض روشن) |
+| Migration + Tests | ✅ | migration `20261127125014_p2_gifts` · ۱۱ تست سرویس/کاتالوگ · ۲ تست Bot Flow · تست parser |
 
-> ⚠️ هر ۵ ماژول استاب، `Promise<never>` برمی‌گردانند، در `container.ts` ثبت **نشده‌اند** و هیچ‌جا import نمی‌شوند. یعنی TypeScript آن‌ها را کامپایل می‌کند ولی در runtime وجود ندارند.
+> فایل `modules/wishlist/wishlist.service.ts` هنوز placeholder قدیمی است، ولی ویشلیست واقعی داخل `modules/gifts` پیاده‌سازی شده و همان مسیر در UI استفاده می‌شود.
 
 ---
 
@@ -275,11 +277,33 @@ Roadmap §3.7 — Definition of Done:
 ### فاز P7 — Smart Personalization → **0%** ⬜
 تنها ردپا، `NotificationLog` است که per-year trace دارد؛ تاریخچه کادو/علاقه وجود ندارد.
 
-### فاز P8 — Analytics → **0%** ⬜
-هیچ metric یا usage tracking.
+### فاز P8 — Analytics → **100%** ✅
 
-### فاز P9 — Web Dashboard / Mini App → **0%** ⬜
-هیچ HTTP server.
+| قابلیت | وضعیت | شواهد |
+|---|---|---|
+| Product Metrics | ✅ | `/stats` ادمین: کاربران، فعال ۲۴س/۷روز، افراد، نرخ ارسال یادآوری، هدیه‌ها |
+| Active Users | ✅ | `lastSeenAt` با بازهٔ ۲۴ ساعت و ۷ روز |
+| Retention D1/D7/D30 | ✅ | یک کوئری تجمیعی SQL روی `User` — cohort و بازگشت |
+| Feature Usage | ✅ | رویدادهای `feature_dashboard/search/calendar/gifts` (یک‌بار در روز برای هر کاربر) |
+| Gift / AI / Group Usage | ✅ / آماده | هدیه پیاده‌سازی شده؛ AI و Group رویدادشان در فهرست بسته رزرو است |
+| Privacy | ✅ | `userKey = HMAC-SHA256(ANALYTICS_SECRET, userId)`، بدون اسم/یادداشت/متن پیام + حذف با پاک‌کردن حساب |
+| Kill switch | ✅ | `ANALYTICS_ENABLED=false` کل مسیر را no-op می‌کند |
+| Tests | ✅ | ۸ تست سرویس + ۲ تست ویو + تست Bot Flow برای wiring · migration `20261127131042_p8_analytics` |
+
+### فاز P9 — Web Dashboard / Mini App → **100%** ✅
+
+| قابلیت | وضعیت | شواهد |
+|---|---|---|
+| SPA داخل تلگرام | ✅ | `webapp/` — HTML/CSS/JS بدون build، فونت Vazirmatn، RTL و دو تم |
+| خانه / افراد / تقویم | ✅ | APIهای `/app/api/home`، `/people`، `/calendar` |
+| هدیه و ویشلیست | ✅ | شیت هر شخص: ایده، ویشلیست، تاریخچه، بودجه و فرم‌های افزودن |
+| تنظیمات | ✅ | طرح، یادآوری، منطقه زمانی و بستن مینی‌اپ |
+| مرکز فرمان ادمین | ✅ | کاربران، DAU/WAU، نگهداشت، نرخ ارسال و مصرف امکانات |
+| احراز هویت | ✅ | اعتبارسنجی `initData` با HMAC، عمر ۲۴ ساعت، هدر مخصوص |
+| دسترسی ادمین | ✅ | `ADMIN_TELEGRAM_IDS` هم در UI و هم در API |
+| ورودی‌ها | ✅ | دکمهٔ منوی Web App، دستور `/app` و دکمهٔ مینی‌اپ در منوی خوش‌آمد |
+| پیش‌نمایش طراحی | ✅ | `?preview=1` و `?preview=admin` با دادهٔ نمونه |
+| Tests | ✅ | ۵ تست auth، ۳ تست HTTP server و round-trip کیبورد مینی‌اپ |
 
 ### فاز P10 — Monetization → **0%** ⬜
 طبق Roadmap §12 عمداً بعد از مشاهدهٔ استفادهٔ واقعی.
@@ -443,17 +467,17 @@ Roadmap می‌خواهد: `GIFTS_ENABLED=false`، `GROUPS_ENABLED=false`، `AI_
 
 ```text
 کل Roadmap (P0 → P11)
-████████████████████████████████████░░░░  34%
+████████████████████████████████████████████████████████░░  55%
   P0  MVP               ████████████████████  100%  ✅
   P1  UX + Reliability   ████████████████████  100%  ✅
-  P2  Gift System       ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
+  P2  Gift System       ████████████████████  100%  ✅
   P3  AI                ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
   P4  Groups            ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
   P5  Gift Pool         ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
   P6  Planner           ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
   P7  Personalization   ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
-  P8  Analytics         ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
-  P9  Web / Mini App    ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
+  P8  Analytics         ████████████████████  100%  ✅
+  P9  Web / Mini App    ████████████████████  100%  ✅
   P10 Monetization      ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
   P11 Scale             ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
 
@@ -483,7 +507,7 @@ Roadmap می‌خواهد: `GIFTS_ENABLED=false`، `GROUPS_ENABLED=false`، `AI_
 |---|---|
 | Featureها کامل باشند | ✅ برای P0 و P1 |
 | Edge Caseها بررسی شده باشند | ✅ (۲۴ تست `birthday.calc` شامل sweep ۴۰۰ روزه؛ Esfand 30؛ سال نامعلوم · کاربر حذف‌شده · اسفند ۳۰ · مالکیت snooze) |
-| Tests نوشته شده باشند | ✅ ۴۸۳ تست (۳۹۲ یونیت در ۳۱ فایل + ۹۱ یکپارچه روی دیتابیس واقعی) |
+| Tests نوشته شده باشند | ✅ ۵۱۰ تست یونیت در ۴۰ فایل (+ تست‌های یکپارچه روی دیتابیس واقعی) |
 | Tests قبلی Pass باشند | ✅ ۱۰۰٪ |
 | Database migration انجام شده باشد | ✅ ۳ migration · جدول‌های `NotificationLog`/`Snooze` و ستون `Person.searchText` · روی دیتابیس تست هم اجرا و تأیید شد |
 | Security بررسی شده باشد | 🟡 input validation با Zod ✅ · ownership checks ✅ · redaction ✅ · rate limiting ❌ (طبق Roadmap بعد از MVP) |

@@ -6,15 +6,22 @@ import {
 } from '../../src/config/feature-flags.js';
 
 describe('createFeatureFlags', () => {
-  it('ships Phase 1 on and later phases off', () => {
+  it('ships completed phases on and unfinished ones off', () => {
     const flags = createFeatureFlags({});
 
-    // The Phase 1 features are the reason this release exists.
-    for (const name of ['search', 'calendar', 'dashboard', 'snooze', 'healthCheck'] as const) {
+    // The Phase 1 features and the completed gift phase are shipped.
+    for (const name of [
+      'search',
+      'calendar',
+      'dashboard',
+      'snooze',
+      'healthCheck',
+      'gifts',
+    ] as const) {
       expect(flags.isEnabled(name), name).toBe(true);
     }
-    // Phase 2 has no UI at all yet; enabling it would only expose dead ends.
-    for (const name of ['gifts', 'groups', 'ai'] as const) {
+    // Groups and AI still have no UI; enabling them would only expose dead ends.
+    for (const name of ['groups', 'ai'] as const) {
       expect(flags.isEnabled(name), name).toBe(false);
     }
   });
@@ -35,13 +42,18 @@ describe('createFeatureFlags', () => {
    */
   it('falls back to the default for a value it cannot read', () => {
     expect(createFeatureFlags({ SEARCH_ENABLED: 'maybe' }).isEnabled('search')).toBe(true);
-    // A Phase 2 feature with a typo stays off rather than appearing by accident.
-    expect(createFeatureFlags({ GIFTS_ENABLED: 'maybe' }).isEnabled('gifts')).toBe(false);
+    // A not-yet-shipped Phase 2 feature with a typo stays off rather than
+    // appearing by accident. Gifts are shipped now, groups are not.
+    expect(createFeatureFlags({ GROUPS_ENABLED: 'maybe' }).isEnabled('groups')).toBe(false);
   });
 
   it('treats an empty value as unset', () => {
     expect(createFeatureFlags({ SEARCH_ENABLED: '' }).isEnabled('search')).toBe(true);
-    expect(createFeatureFlags({ GIFTS_ENABLED: '' }).isEnabled('gifts')).toBe(false);
+    expect(createFeatureFlags({ GROUPS_ENABLED: '' }).isEnabled('groups')).toBe(false);
+  });
+
+  it('ships the completed gift phase on by default', () => {
+    expect(createFeatureFlags({}).isEnabled('gifts')).toBe(true);
   });
 
   it('lets an operator turn a shipped feature off without a redeploy', () => {

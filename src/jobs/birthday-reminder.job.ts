@@ -1,5 +1,6 @@
 import type { Bot, InlineKeyboard } from 'grammy';
 import type { AppContext } from '../bot/context.js';
+import type { AnalyticsService } from '../modules/analytics/analytics.service.js';
 import { logger } from '../shared/logger/index.js';
 import { toError } from '../shared/errors/index.js';
 import { t } from '../shared/i18n/index.js';
@@ -31,6 +32,8 @@ export interface ReminderJobDeps {
   bot: Bot<AppContext>;
   /** §3.5 — the snooze buttons. Off in a test that does not exercise snoozing. */
   canSnooze?: boolean;
+  /** Phase 8 — optional so tests can run without an analytics store. */
+  analytics?: Pick<AnalyticsService, 'track'>;
 }
 
 export class BirthdayReminderJob implements ScheduledTask {
@@ -120,6 +123,9 @@ export class BirthdayReminderJob implements ScheduledTask {
       );
 
       await reminders.markSent(claimed.log.id);
+      void this.deps.analytics?.track(notification.userId, 'reminder_delivered', {
+        daysBefore: notification.daysBefore,
+      });
 
       logger.info(
         {
@@ -211,6 +217,9 @@ export class BirthdayReminderJob implements ScheduledTask {
           { parse_mode: 'HTML', ...this.snoozeKeyboardFor(log.id) },
         );
         await this.deps.reminders.markSent(log.id);
+        void this.deps.analytics?.track(due.userId, 'reminder_delivered', {
+          daysBefore: actualDaysUntil,
+        });
 
         logger.info(
           {
@@ -327,6 +336,9 @@ export class BirthdayReminderJob implements ScheduledTask {
         );
 
         await this.deps.reminders.markSnoozeSent(snooze.id);
+        void this.deps.analytics?.track(snooze.userId, 'reminder_delivered', {
+          daysBefore: daysUntil,
+        });
         logger.info(
           {
             event: 'snooze.sent',

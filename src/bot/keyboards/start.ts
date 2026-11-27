@@ -15,6 +15,8 @@ export interface WelcomeKeyboardOptions {
    * arguments.
    */
   flags: FeatureFlags;
+  /** Public Mini App URL; omitted in tests and in self-hosted setups without one. */
+  webAppUrl?: string;
 }
 
 /**
@@ -28,6 +30,7 @@ export function welcomeKeyboard({
   username,
   lang,
   flags,
+  webAppUrl,
 }: WelcomeKeyboardOptions): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   const cta = t('start.cta', lang);
@@ -38,6 +41,8 @@ export function welcomeKeyboard({
     // Without a known username the deep link cannot be built.
     keyboard.text(cta, navCallback('add'));
   }
+
+  if (webAppUrl) keyboard.webApp(t('menu.app', lang), webAppUrl).row();
 
   // Row 1: the two things a returning user does most.
   const primary: Array<[string, string]> = [];

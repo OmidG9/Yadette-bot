@@ -1,3 +1,8 @@
+# Fixed project name so the volume/network names do not depend on the clone
+# directory. `docker compose down -v` and `docker volume ls` stay predictable
+# whether the repo lives in Yadette-bot, /opt/yadette, or anywhere else.
+name: yadette-bot
+
 services:
   db:
     image: postgres:16-alpine
@@ -7,7 +12,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-yadette}
       POSTGRES_DB: ${POSTGRES_DB:-yadette}
     ports:
-      - '5432:5432'
+      # Localhost only: `pnpm dev` / Prisma Studio can reach it, the internet
+      # cannot. Change POSTGRES_PORT if 5432 is already taken on the host.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       - yadette-db:/var/lib/postgresql/data
     healthcheck:
@@ -15,6 +22,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    stop_grace_period: 30s
 
   migrate:
     build:
@@ -27,6 +40,11 @@ services:
       db:
         condition: service_healthy
     restart: 'no'
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
 
   bot:
     build: .
@@ -38,6 +56,10 @@ services:
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Tehran}
       DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-fa}
       REMINDER_CHECK_INTERVAL_MS: ${REMINDER_CHECK_INTERVAL_MS:-60000}
+      ANALYTICS_ENABLED: ${ANALYTICS_ENABLED:-true}
+      ANALYTICS_SECRET: ${ANALYTICS_SECRET:-}
+      WEBAPP_BASE_URL: ${WEBAPP_BASE_URL:-}
+      WEBAPP_PORT: ${WEBAPP_PORT:-8082}
       CALENDAR_FEED_BASE_URL: ${CALENDAR_FEED_BASE_URL:-}
       CALENDAR_FEED_SECRET: ${CALENDAR_FEED_SECRET:-}
       CALENDAR_FEED_PORT: ${CALENDAR_FEED_PORT:-8081}
@@ -51,7 +73,7 @@ services:
       SNOOZE_ENABLED: ${SNOOZE_ENABLED:-true}
       HEALTHCHECK_ENABLED: ${HEALTHCHECK_ENABLED:-true}
       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-true}
-      GIFTS_ENABLED: ${GIFTS_ENABLED:-false}
+      GIFTS_ENABLED: ${GIFTS_ENABLED:-true}
       GROUPS_ENABLED: ${GROUPS_ENABLED:-false}
       AI_ENABLED: ${AI_ENABLED:-false}
       FREE_PERSON_LIMIT: ${FREE_PERSON_LIMIT:-10}
@@ -80,13 +102,24 @@ services:
       CRYPTO_WALLET: ${CRYPTO_WALLET:-}
       CRYPTO_NETWORK: ${CRYPTO_NETWORK:-TRC20}
     ports:
-      - '${PAYMENT_CALLBACK_PORT:-8080}:${PAYMENT_CALLBACK_PORT:-8080}'
-      - '${CALENDAR_FEED_PORT:-8081}:${CALENDAR_FEED_PORT:-8081}'
+      # Only aaPanel's nginx (or another host reverse proxy) needs these;
+      # never publish them to the internet directly. The bot itself is
+      # long-polling and needs no inbound port.
+      - '127.0.0.1:${PAYMENT_CALLBACK_PORT:-8080}:${PAYMENT_CALLBACK_PORT:-8080}'
+      - '127.0.0.1:${CALENDAR_FEED_PORT:-8081}:${CALENDAR_FEED_PORT:-8081}'
+      - '127.0.0.1:${WEBAPP_PORT:-8082}:${WEBAPP_PORT:-8082}'
     depends_on:
       db:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    # Long polling + scheduler: give tini and the shutdown handler time to drain.
+    stop_grace_period: 30s
 
 volumes:
   yadette-db:

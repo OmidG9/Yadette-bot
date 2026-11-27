@@ -17,6 +17,10 @@ import { PlanService } from './modules/billing/plan.service.js';
 import { PaymentService } from './modules/billing/payment.service.js';
 import { CalendarExportService } from './modules/birthdays/calendar-export.service.js';
 import { CalendarFeedService } from './modules/birthdays/calendar-feed.js';
+import { PrismaGiftRepository } from './modules/gifts/gift.repository.js';
+import { GiftService } from './modules/gifts/gift.service.js';
+import { PrismaAnalyticsRepository } from './modules/analytics/analytics.repository.js';
+import { AnalyticsService } from './modules/analytics/analytics.service.js';
 
 export interface Services {
   users: UserService;
@@ -29,6 +33,8 @@ export interface Services {
   payments: PaymentService;
   calendar: CalendarExportService;
   calendarFeed: CalendarFeedService;
+  gifts: GiftService;
+  analytics: AnalyticsService;
 }
 
 export interface Container {
@@ -49,7 +55,12 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
   const settingsRepository = new PrismaSettingsRepository(prisma);
   const billingRepository = new PrismaBillingRepository(prisma);
   const planService = new PlanService(billingRepository);
+  const giftRepository = new PrismaGiftRepository(prisma);
   const flowStore = new PrismaFlowStore(prisma);
+  const analytics = new AnalyticsService(
+    env.ANALYTICS_ENABLED ? new PrismaAnalyticsRepository(prisma) : null,
+    env.ANALYTICS_SECRET || env.BOT_TOKEN,
+  );
   // An empty base URL is the intended "no public hostname" state, not a
   // misconfiguration: the bot then sends the .ics document instead of a link.
   const calendarFeed = new CalendarFeedService(
@@ -61,14 +72,16 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
       : null,
   );
 
+  const personService = new PersonService(personRepository, reminderRepository, {
+    canAddPerson: (userId, currentCount) =>
+      featureFlags.isEnabled('payments')
+        ? planService.canAddPerson(userId, currentCount)
+        : Promise.resolve(true),
+  });
+
   const services: Services = {
     users: new UserService(userRepository, env.DEFAULT_TIMEZONE),
-    persons: new PersonService(personRepository, reminderRepository, {
-      canAddPerson: (userId, currentCount) =>
-        featureFlags.isEnabled('payments')
-          ? planService.canAddPerson(userId, currentCount)
-          : Promise.resolve(true),
-    }),
+    persons: personService,
     birthdays: new BirthdayService(personRepository, userRepository),
     reminders: new ReminderService(reminderRepository, userRepository),
     settings: new SettingsService(settingsRepository),
@@ -79,6 +92,8 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
     payments: new PaymentService(billingRepository),
     calendar: new CalendarExportService(personRepository, userRepository),
     calendarFeed,
+    gifts: new GiftService(giftRepository, personService),
+    analytics,
   };
 
   return { services, flowStore };

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
+    <meta name="theme-color" content="#080b14" />
+    <title>یادته — دستیار تولد و هدیه</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  </head>
+  <body>
+    <div class="aurora" aria-hidden="true">
+      <span class="blob blob-1"></span>
+      <span class="blob blob-2"></span>
+      <span class="blob blob-3"></span>
+    </div>
+    <div class="grain" aria-hidden="true"></div>
+
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M7 10.5h10M12 7v7m-6.5 3.5h13A2.5 2.5 0 0 0 21 15V9a2.5 2.5 0 0 0-2.5-2.5h-13A2.5 2.5 0 0 0 3 9v6a2.5 2.5 0 0 0 2.5 2.5Z"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+              <path
+                d="M9 6.5V5m6 1.5V5"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">یادته</div>
+            <div class="brand-sub" id="today-label">مرور تولدهای مهم</div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button
+            class="theme-toggle"
+            id="theme-toggle"
+            type="button"
+            aria-label="تغییر حالت نمایش"
+          >
+            <span class="theme-toggle-icon" id="theme-toggle-icon"></span>
+          </button>
+          <button class="avatar" id="profile-button" type="button" aria-label="پروفایل">
+            <span id="avatar-letter">ی</span>
+            <i class="avatar-glow" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+
+      <main id="view" class="view" aria-live="polite"></main>
+
+      <nav class="bottom-nav" id="bottom-nav" aria-label="ناوبری">
+        <button data-route="home" class="nav-item" type="button">
+          <span class="nav-icon" data-icon="home"></span><span>خانه</span>
+        </button>
+        <button data-route="people" class="nav-item" type="button">
+          <span class="nav-icon" data-icon="people"></span><span>افراد</span>
+        </button>
+        <button data-route="calendar" class="nav-item" type="button">
+          <span class="nav-icon" data-icon="calendar"></span><span>تقویم</span>
+        </button>
+        <button data-route="admin" class="nav-item nav-admin" type="button" hidden>
+          <span class="nav-icon" data-icon="shield"></span><span>مدیریت</span>
+        </button>
+        <button data-route="settings" class="nav-item" type="button">
+          <span class="nav-icon" data-icon="settings"></span><span>تنظیمات</span>
+        </button>
+      </nav>
+    </div>
+
+    <div id="sheet-root"></div>
+    <div id="toast" class="toast" role="status"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

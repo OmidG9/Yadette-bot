@@ -15,6 +15,7 @@ export function settingsKeyboard(
   settings: UserSettings,
   lang: Language = 'fa',
   plan?: PlanEntitlements,
+  isAdmin = false,
 ): InlineKeyboard {
   const reminderLabel = settings.reminderEnabled
     ? t('settings.remindersOn', lang)
@@ -45,6 +46,11 @@ export function settingsKeyboard(
     }
   }
 
+  // Admin-only entry point, visible where the operator already manages the bot.
+  if (isAdmin) {
+    keyboard.text(t('settings.adminButton', lang), navCallback('stats')).row();
+  }
+
   // Destructive action on its own row, deliberately away from the exit button.
   return keyboard
     .text(t('settings.dataButton', lang), deleteDataCallback('ask'))
@@ -66,6 +72,13 @@ export function timezoneKeyboard(
   }
 
   return keyboard.row().text(t('buttons.back', lang), navCallback('settings'));
+}
+
+/** Back-targets of the admin report; kept next to the settings screen. */
+export function adminStatsKeyboard(lang: Language = 'fa'): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(t('buttons.back', lang), navCallback('settings'))
+    .text(t('buttons.home', lang), navCallback('menu'));
 }
 
 /** Yes/no for the irreversible "delete all my data" action. */

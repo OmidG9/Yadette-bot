@@ -574,6 +574,7 @@ async function paywallIfAtLimit(ctx: AppContext, services: Services): Promise<bo
   const count = await services.persons.countForUser(ctx.state.user.id);
   if (await services.plans.canAddPerson(ctx.state.user.id, count)) return false;
 
+  void services.analytics.track(ctx.state.user.id, 'paywall_seen', { reason: 'person_limit' });
   await sendText(
     ctx,
     t('errors.planLimit', ctx.state.lang),
@@ -600,6 +601,12 @@ export async function completeAddPerson(
     notes: data.notes,
     interests: data.interests,
     reminderDays: data.reminderDays,
+  });
+
+  void services.analytics.track(ctx.state.user.id, 'person_created', {
+    hasBirthYear: data.year !== null,
+    interestCount: data.interests.length,
+    reminderCount: data.reminderDays.length,
   });
 
   await store.clear(ctx.state.user.id);

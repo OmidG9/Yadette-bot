@@ -1,5 +1,6 @@
 import { InlineKeyboard } from 'grammy';
 import { t, type Language } from '../../shared/i18n/index.js';
+import { featureFlags } from '../../config/feature-flags.js';
 import { navCallback, personCallback } from '../callbacks/data.js';
 import type { UpcomingBirthday } from '../../modules/birthdays/birthday.types.js';
 
@@ -19,9 +20,15 @@ export function personDetailsKeyboard(
   }
   // Notes are a first-class field in the copy, so they need a way in and out —
   // previously a person could be created with notes but never edited or added.
+  keyboard.text(t('buttons.editNotes', lang), personCallback('edit:notes', personId)).row();
+
+  // §4 — the flag is checked where the button is drawn, so a disabled gift
+  // phase leaves no dead entry point behind.
+  if (featureFlags.isEnabled('gifts')) {
+    keyboard.text(t('buttons.gifts', lang), personCallback('gifts', personId));
+  }
+
   keyboard
-    .text(t('buttons.editNotes', lang), personCallback('edit:notes', personId))
-    .row()
     .text(t('buttons.editReminders', lang), personCallback('reminders', personId))
     .row()
     .text(t('buttons.delete', lang), personCallback('del:ask', personId))

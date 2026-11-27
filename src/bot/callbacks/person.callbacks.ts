@@ -1,6 +1,8 @@
 import { t } from '../../shared/i18n/index.js';
+import { featureFlags } from '../../config/feature-flags.js';
 import type { AppContext } from '../context.js';
 import { editOrSend, sendText } from '../helpers.js';
+import { showGiftScreen } from '../conversations/gift.js';
 import { personDetailsKeyboard } from '../keyboards/person.js';
 import { confirmKeyboard, interestsKeyboard, reminderKeyboard } from '../keyboards/reminder.js';
 import { reminderSettingsText } from '../views/reminder.views.js';
@@ -51,6 +53,7 @@ export async function handlePersonCallback(
     case 'person:del:yes': {
       const person = await services.persons.delete(userId, personId);
       await services.reminders.deleteForPerson(person.id);
+      void services.analytics.track(userId, 'person_deleted');
       await deps.flowStore?.clear(userId);
       // Sent, not edited: `showUpcomingList` edits this same message, which would
       // wipe the confirmation of an irreversible action before it can be read.
@@ -86,6 +89,15 @@ export async function handlePersonCallback(
         interestsText(person, lang),
         interestsKeyboard(person.id, person.interests, lang),
       );
+      return true;
+    }
+
+    case 'person:gifts': {
+      if (!featureFlags.isEnabled('gifts')) return false;
+      // The gift flow's cancel target is this screen, so the state must go with
+      // it for the same reason as interests above.
+      await deps.flowStore?.clear(userId);
+      await showGiftScreen(ctx, services, personId);
       return true;
     }
 

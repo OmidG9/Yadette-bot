@@ -6,6 +6,7 @@ import { dashboardText } from '../views/dashboard.views.js';
 import { welcomeKeyboard, START_ADD_PAYLOAD } from '../keyboards/start.js';
 import { startAddPerson } from '../conversations/add-person.js';
 import { t } from '../../shared/i18n/index.js';
+import { env } from '../../config/env.js';
 import { featureFlags } from '../../config/feature-flags.js';
 import type { Services } from '../../container.js';
 import type { FlowStore } from '../conversations/flow.store.js';
@@ -59,13 +60,19 @@ export async function handleStart(ctx: AppContext, deps: StartDeps): Promise<voi
 
   const peopleCount = await deps.services.persons.countForUser(user.id);
   const username = ctx.me.username;
-  const keyboard = welcomeKeyboard({ username, lang, flags: featureFlags });
+  const keyboard = welcomeKeyboard({
+    username,
+    lang,
+    flags: featureFlags,
+    webAppUrl: env.WEBAPP_BASE_URL || undefined,
+  });
 
   // Somebody with no birthdays would only get three empty buckets, which is a
   // worse first impression than the welcome text and its add button.
   if (peopleCount > 0 && featureFlags.isEnabled('dashboard')) {
     const buckets = await deps.services.birthdays.getDashboardForUser(user.id);
     if (buckets) {
+      void deps.services.analytics.track(user.id, 'feature_dashboard');
       await sendText(ctx, dashboardText(buckets, lang), keyboard);
       if (ctx.state.isNewUser) await showMainMenu(ctx);
       return;

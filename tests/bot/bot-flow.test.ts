@@ -12,6 +12,10 @@ import { PlanService } from '../../src/modules/billing/plan.service.js';
 import { PaymentService } from '../../src/modules/billing/payment.service.js';
 import { CalendarExportService } from '../../src/modules/birthdays/calendar-export.service.js';
 import { CalendarFeedService } from '../../src/modules/birthdays/calendar-feed.js';
+import { GiftService } from '../../src/modules/gifts/gift.service.js';
+import { AnalyticsService } from '../../src/modules/analytics/analytics.service.js';
+import { FakeAnalyticsRepository } from '../helpers/fake-analytics.repository.js';
+import { FakeGiftRepository } from '../helpers/fake-gift.repository.js';
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
 import {
   FakeBillingRepository,
@@ -29,8 +33,10 @@ import {
   calendarExportCallback,
   calendarMonthCallback,
   flowBackCallback,
+  giftActionCallback,
   navCallback,
   parseCallbackData,
+  personCallback,
   paymentCreateCallback,
   planBuyCallback,
   planViewCallback,
@@ -227,7 +233,10 @@ function callbackUpdate(data: string, messageId = 900): Update {
   } as Update;
 }
 
-async function buildBot(options?: { calendarFeed?: CalendarFeedService }): Promise<{
+async function buildBot(options?: {
+  calendarFeed?: CalendarFeedService;
+  analytics?: AnalyticsService;
+}): Promise<{
   bot: ReturnType<typeof createBot>;
   telegram: ReturnType<typeof telegramFake>;
   people: FakePersonRepository;
@@ -242,10 +251,11 @@ async function buildBot(options?: { calendarFeed?: CalendarFeedService }): Promi
   const billing = new FakeBillingRepository();
   const plans = new PlanService(billing);
   const flowStore = new MemoryFlowStore();
+  const personService = new PersonService(people, undefined, plans);
 
   const services: Services = {
     users: new UserService(users, 'Asia/Tehran'),
-    persons: new PersonService(people, undefined, plans),
+    persons: personService,
     birthdays: new BirthdayService(people, users),
     reminders: new ReminderService(reminders, users),
     settings: new SettingsService(new MemorySettingsRepository()),
@@ -254,6 +264,8 @@ async function buildBot(options?: { calendarFeed?: CalendarFeedService }): Promi
     payments: new PaymentService(billing, fetch, 'sandbox'),
     calendar: new CalendarExportService(people, users),
     calendarFeed: options?.calendarFeed ?? new CalendarFeedService(null),
+    gifts: new GiftService(new FakeGiftRepository(), personService),
+    analytics: options?.analytics ?? new AnalyticsService(null, 'test-secret'),
   };
 
   const telegram = telegramFake();
@@ -849,6 +861,114 @@ describe('adding a person', () => {
     expect(person?.interests.map((interest) => interest.title)).toEqual(
       expect.arrayContaining(['فوتبال', 'قهوه']),
     );
+  });
+});
+
+describe('the gift screen', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('shows ideas and collects a wishlist, budget and gift history', async () => {
+    const { bot, telegram, people, flowStore } = await buildBot();
+    const person = await people.create({
+      userId: 'user1',
+      name: 'سارا',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: null,
+      interests: ['گیم'],
+    });
+
+    await bot.handleUpdate(callbackUpdate(personCallback('gifts', person.id)));
+
+    expect(telegram.lastText()).toContain('هدیه‌های سارا');
+    expect(telegram.lastText()).toContain('گیفت کارت فروشگاه بازی');
+    expect(telegram.lastText()).toContain('هنوز چیزی به ویشلیست اضافه نشده');
+
+    await bot.handleUpdate(callbackUpdate(giftActionCallback('wishlist', person.id)));
+    expect(flowStore.peek('user1')?.flow).toBe('gift');
+    await bot.handleUpdate(messageUpdate('کتاب | ۵۰۰۰۰۰'));
+
+    expect(flowStore.peek('user1')).toBeNull();
+    expect(telegram.lastText()).toContain('به ویشلیست اضافه شد');
+    expect(telegram.lastText()).toContain('۵۰۰٬۰۰۰');
+
+    await bot.handleUpdate(callbackUpdate(giftActionCallback('budget', person.id)));
+    await bot.handleUpdate(messageUpdate('۵۰۰۰۰۰-۲۰۰۰۰۰۰'));
+    expect(telegram.lastText()).toContain('۵۰۰٬۰۰۰ تا ۲٬۰۰۰٬۰۰۰ تومان');
+
+    await bot.handleUpdate(callbackUpdate(giftActionCallback('add', person.id)));
+    await bot.handleUpdate(messageUpdate('کتاب | ۱۴۰۴ | خوب بود'));
+    expect(telegram.lastText()).toContain('تاریخچه هدیه');
+    expect(telegram.lastText()).toContain('۱۴۰۴ — کتاب');
+    expect(telegram.lastText()).toContain('خوب بود');
+
+    const removeButton = telegram
+      .lastButtons()
+      .find((button) => button.callback_data?.startsWith('gift:del:'));
+    expect(removeButton?.callback_data).toBeTruthy();
+
+    await bot.handleUpdate(callbackUpdate(removeButton!.callback_data!));
+    expect(telegram.lastText()).toContain('از ویشلیست حذف شد');
+    expect(telegram.lastText()).not.toContain('۵۰۰٬۰۰۰ تومان');
+  });
+
+  it('keeps the flow open when the answer is invalid', async () => {
+    const { bot, telegram, people, flowStore } = await buildBot();
+    const person = await people.create({
+      userId: 'user1',
+      name: 'سارا',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: null,
+    });
+
+    await bot.handleUpdate(callbackUpdate(giftActionCallback('wishlist', person.id)));
+    await bot.handleUpdate(messageUpdate('   '));
+
+    expect(flowStore.peek('user1')?.flow).toBe('gift');
+    expect(telegram.lastText()).toContain('اسم هدیه رو نشناختم');
+  });
+});
+
+describe('analytics events', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('records feature use without storing the raw user id', async () => {
+    const repository = new FakeAnalyticsRepository();
+    const { bot, people } = await buildBot({
+      analytics: new AnalyticsService(repository, 'test-secret'),
+    });
+
+    await bot.handleUpdate(callbackUpdate(navCallback('dashboard')));
+    expect(repository.records.map((event) => event.name)).toContain('feature_dashboard');
+
+    const person = await people.create({
+      userId: 'user1',
+      name: 'سارا',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: null,
+    });
+    await bot.handleUpdate(callbackUpdate(personCallback('gifts', person.id)));
+    expect(repository.records.map((event) => event.name)).toContain('feature_gifts');
+
+    expect(repository.records.every((event) => event.userKey !== 'user1')).toBe(true);
   });
 });
 

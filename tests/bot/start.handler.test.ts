@@ -32,6 +32,7 @@ function deps(peopleCount: number, buckets: unknown = null): never {
     services: {
       persons: { countForUser: async () => peopleCount },
       birthdays: { getDashboardForUser: async () => buckets },
+      analytics: { track: async () => undefined },
     },
     flowStore: { save: async () => undefined, clear: async () => undefined },
   } as never;

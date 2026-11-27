@@ -31,9 +31,20 @@ export function truncate(value: string, maxLength: number): string {
 const CONTROL_CHARS = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f]', 'g');
 const INVISIBLE_CHARS = new RegExp('[\\u200b-\\u200f\\u2028-\\u202f\\u2060-\\u206f\\ufeff]', 'g');
 
+/**
+ * Strips control/invisible characters and collapses whitespace.
+ *
+ * Shared by every free-text field (names, gift titles, URLs): the same input can
+ * arrive from a phone keyboard with a zero-width joiner or a pasted newline, and
+ * each field should not have to rediscover that.
+ */
+export function cleanText(raw: string): string {
+  return collapseWhitespace(raw.replace(CONTROL_CHARS, ' ').replace(INVISIBLE_CHARS, ''));
+}
+
 /** Cleans a person's name: no control/invisible characters, bounded length. */
 export function cleanName(raw: string): string | null {
-  const value = collapseWhitespace(raw.replace(CONTROL_CHARS, ' ').replace(INVISIBLE_CHARS, ''));
+  const value = cleanText(raw);
   if (value.length === 0 || value.length > MAX_NAME_LENGTH) return null;
   return value;
 }

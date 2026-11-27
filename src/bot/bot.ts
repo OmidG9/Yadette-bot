@@ -1,4 +1,5 @@
-import { Bot, GrammyError, HttpError } from 'grammy';
+import { Bot, GrammyError, HttpError, InlineKeyboard } from 'grammy';
+import { env } from '../config/env.js';
 import type { ApiClientOptions } from 'grammy';
 import { t } from '../shared/i18n/index.js';
 import { featureFlags } from '../config/feature-flags.js';
@@ -14,10 +15,11 @@ import { createEditPersonFlow } from './conversations/edit-person.js';
 import { createAddInterestFlow } from './conversations/add-interest.js';
 import { createSearchFlow } from './conversations/search.js';
 import { createPaymentReceiptFlow } from './conversations/payment-receipt.js';
+import { createGiftFlow } from './conversations/gift.js';
 import { handleStart } from './commands/start.js';
 import { handleCancel } from './commands/cancel.js';
 import { mainMenuLabels, mainMenuKeyboard } from './keyboards/main.js';
-import { settingsKeyboard } from './keyboards/settings.js';
+import { adminStatsKeyboard, settingsKeyboard } from './keyboards/settings.js';
 import { parseCallbackData } from './callbacks/data.js';
 import {
   handleNavCallback,
@@ -29,6 +31,7 @@ import { handlePersonCallback } from './callbacks/person.callbacks.js';
 import { handleFlowCallback, handleInterestDelete } from './callbacks/flow.callbacks.js';
 import { handleReminderToggle } from './callbacks/reminder.callbacks.js';
 import { handleSnoozeCallback } from './callbacks/snooze.callbacks.js';
+import { handleGiftCallback } from './callbacks/gift.callbacks.js';
 import {
   handleBillingCallback,
   isAdminTelegramId,
@@ -39,6 +42,7 @@ import { paymentAdminText, paymentSuccessText } from './views/billing.views.js';
 import { PLAN_OFFERS } from '../modules/billing/plan.catalog.js';
 import { settingsText } from './views/settings.views.js';
 import { helpText, aboutText } from './views/menu.views.js';
+import { analyticsText } from './views/analytics.views.js';
 import { ackCallback, editOrSend, sendText } from './helpers.js';
 import type { Services } from '../container.js';
 
@@ -64,6 +68,7 @@ export function createBot({ token, services, flowStore, client }: CreateBotDeps)
     createAddInterestFlow(services, flowStore),
     createSearchFlow(flowStore, services),
     createPaymentReceiptFlow(services, flowStore),
+    createGiftFlow(services, flowStore),
   ];
 
   bot.use(errorHandler());
@@ -93,6 +98,20 @@ function registerCommands(bot: Bot<AppContext>, services: Services, flowStore: F
     await handleStart(ctx, { services, flowStore });
   });
 
+  // A one-tap entry point that also works when the client hides the menu button.
+  bot.command('app', async (ctx) => {
+    if (!env.WEBAPP_BASE_URL) {
+      await sendText(ctx, t('errors.invalidInput', ctx.state.lang));
+      return;
+    }
+    await leaveFlow(ctx);
+    await sendText(
+      ctx,
+      t('menu.app', ctx.state.lang),
+      new InlineKeyboard().webApp(t('menu.app', ctx.state.lang), env.WEBAPP_BASE_URL),
+    );
+  });
+
   bot.command('help', async (ctx) => {
     await leaveFlow(ctx);
     await sendText(ctx, helpText(ctx.state.lang), mainMenuKeyboard(ctx.state.lang));
@@ -112,10 +131,41 @@ function registerCommands(bot: Bot<AppContext>, services: Services, flowStore: F
     await showPlans(ctx, services);
   });
 
+  // Self-check for an operator: shows the numeric Telegram id and whether the
+  // running process actually loaded it from ADMIN_TELEGRAM_IDS.
+  bot.command('admin', async (ctx) => {
+    const id = ctx.from?.id;
+    const isAdmin = isAdminTelegramId(id);
+    await sendText(
+      ctx,
+      t(isAdmin ? 'analytics.adminYes' : 'analytics.adminNo', ctx.state.lang, {
+        id: String(id ?? ''),
+      }),
+    );
+  });
+
+  // Admin report. The command is advertised only in the admin's scoped menu,
+  // but typing it as a non-admin still explains the numeric id.
+  bot.command('stats', async (ctx) => {
+    if (!isAdminTelegramId(ctx.from?.id)) {
+      await sendText(
+        ctx,
+        t('analytics.notAdmin', ctx.state.lang, { id: String(ctx.from?.id ?? '') }),
+      );
+      return;
+    }
+    await leaveFlow(ctx);
+    const report = await services.analytics.report();
+    await sendText(ctx, analyticsText(report, ctx.state.lang), adminStatsKeyboard(ctx.state.lang));
+  });
+
   // Visible only to admins; a non-admin gets a polite refusal, not the queue.
   bot.command('payments', async (ctx) => {
     if (!isAdminTelegramId(ctx.from?.id)) {
-      await sendText(ctx, t('payment.adminOnly', ctx.state.lang));
+      await sendText(
+        ctx,
+        t('analytics.notAdmin', ctx.state.lang, { id: String(ctx.from?.id ?? '') }),
+      );
       return;
     }
 
@@ -228,6 +278,10 @@ async function dispatchCallback(
 
   if (data.kind.startsWith('nav:')) {
     return handleNavCallback(ctx, data.kind.slice(4), deps);
+  }
+
+  if (data.kind.startsWith('gift:')) {
+    return handleGiftCallback(ctx, data, { services, store: flowStore });
   }
 
   if (

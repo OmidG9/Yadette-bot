@@ -134,6 +134,9 @@ model Person {
   reminders        Reminder[]
   notificationLogs NotificationLog[]
   snoozes          Snooze[]
+  wishlist         WishlistItem[]
+  gifts            Gift[]
+  giftBudget       GiftBudget?
 
   @@index([userId, deletedAt])
   @@index([userId, name])
@@ -242,6 +245,69 @@ model Snooze {
   @@unique([userId, personId, birthdayYear, daysBefore])
   @@index([status, nextAttemptAt])
   @@index([userId, status])
+}
+
+/// §4.3 — an item the person wants, written down before the birthday.
+///
+/// Title is required; price is optional and stored in Toman so the budget line
+/// and the wishlist can be compared without a decimal/rounding layer.
+model WishlistItem {
+  id        String   @id @default(cuid())
+  personId  String
+  title     String
+  price     Int?
+  createdAt DateTime @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId, createdAt])
+}
+
+/// §4.2 — one gift already given to a person, kept as history.
+///
+/// `year` is the Jalali year the gift was given (optional), so the history reads
+/// like the product copy instead of a raw timestamp. Notes are for the next year:
+/// "کتاب بود، دوست داشت" is the thing that prevents giving the same gift twice.
+model Gift {
+  id        String   @id @default(cuid())
+  personId  String
+  title     String
+  year      Int?
+  notes     String?
+  createdAt DateTime @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId, createdAt])
+}
+
+/// §4.4 — the range the user wants to spend on this person. Absence means unset.
+model GiftBudget {
+  personId  String   @id
+  min       Int?
+  max       Int?
+  updatedAt DateTime @updatedAt
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+}
+
+/// Phase 8 — one anonymized product event.
+///
+/// There is deliberately no User relation: the key is an HMAC of the internal
+/// id, never the Telegram id, and no name, note, birthday or message text is
+/// stored. Account erasure removes the matching rows explicitly.
+model AnalyticsEvent {
+  id         String   @id @default(cuid())
+  /// HMAC-SHA256(userId), so events cannot be linked to a Telegram account.
+  userKey    String
+  /// Whitelisted event name (applied in `AnalyticsService`, not the database).
+  name       String
+  /// Flat, non-identifying scalar properties.
+  properties Json?
+  createdAt  DateTime @default(now())
+
+  @@index([name, createdAt])
+  @@index([userKey, createdAt])
 }
 
 /// Conversation state for multi-step Telegram flows.

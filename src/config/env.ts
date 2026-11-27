@@ -11,11 +11,32 @@ function isIanaTimeZone(value: string): boolean {
   }
 }
 
+function isTruthy(value: string): boolean {
+  return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+}
+
 /**
  * The feed server always serves `/calendar/...`, so the public prefix must be
  * exactly that path. Accepting `/` here would build links the server cannot
  * answer, and the mismatch is invisible until a user taps one.
  */
+/** The Mini App server always serves `/app/...`, like the calendar feed. */
+function isWebappBaseUrl(value: string): boolean {
+  if (value === '') return true;
+
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      url.pathname.replace(/\/+$/, '') === '/app' &&
+      url.search === '' &&
+      url.hash === ''
+    );
+  } catch {
+    return false;
+  }
+}
+
 function isCalendarFeedBaseUrl(value: string): boolean {
   if (value === '') return true;
 
@@ -78,6 +99,15 @@ const envSchema = z.object({
   FAMILY_MONTHLY_USDT_CENTS: z.coerce.number().int().positive().default(399),
   FAMILY_YEARLY_USDT_CENTS: z.coerce.number().int().positive().default(3_599),
 
+  // --- Analytics --------------------------------------------------------------
+  /** Anonymized product events; `false` makes the whole analytics path a no-op. */
+  ANALYTICS_ENABLED: z.string().default('true').transform(isTruthy),
+  /**
+   * HMAC key for user keys. Empty falls back to BOT_TOKEN; a dedicated value
+   * makes analytics keys unlinkable even if the bot token is rotated.
+   */
+  ANALYTICS_SECRET: z.string().default(''),
+
   // --- Public calendar feed --------------------------------------------------
   /**
    * Full public prefix of the feed, e.g. `https://bot.example.com/calendar`.
@@ -104,6 +134,18 @@ const envSchema = z.object({
       'CALENDAR_FEED_SECRET must be at least 32 characters',
     ),
   CALENDAR_FEED_PORT: z.coerce.number().int().min(1).max(65_535).default(8081),
+
+  // --- Telegram Mini App -----------------------------------------------------
+  /**
+   * Full public URL of the Mini App, e.g. `https://bot.example.com/app`.
+   * Empty disables the server, the menu button and the `/app` command.
+   */
+  WEBAPP_BASE_URL: z
+    .string()
+    .default('')
+    .refine(isWebappBaseUrl, 'WEBAPP_BASE_URL must be an http(s) URL ending in /app')
+    .transform((value) => value.replace(/\/+$/, '')),
+  WEBAPP_PORT: z.coerce.number().int().min(1).max(65_535).default(8082),
 
   // --- Payments --------------------------------------------------------------
   /** `sandbox` simulates every method; `live` uses the configured adapters. */

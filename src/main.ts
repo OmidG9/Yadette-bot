@@ -6,10 +6,8 @@ import { startCalendarFeedServer } from './modules/birthdays/calendar-feed.serve
 import { startMiniAppServer } from './modules/miniapp/miniapp.server.js';
 import { createContainer } from './container.js';
 import { createBot } from './bot/bot.js';
-import { sendText } from './bot/helpers.js';
 import { connectDatabase, disconnectDatabase } from './database/client.js';
 import { Scheduler, type ScheduledTask } from './modules/reminders/reminder.scheduler.js';
-import { healthText } from './modules/health/health.service.js';
 import { BirthdayReminderJob } from './jobs/birthday-reminder.job.js';
 import { GroupBirthdayJob } from './jobs/group-birthday.job.js';
 import { logger } from './shared/logger/index.js';
@@ -179,18 +177,8 @@ async function main(): Promise<void> {
   }
 
   // §3.6 — an operator can check the bot from Telegram, not only from a shell.
-  if (featureFlags.isEnabled('healthCheck')) {
-    bot.command('health', async (ctx) => {
-      // A command is never an answer to an open flow question.
-      await flowStore.clear(ctx.state.user.id);
-      const report = await services.health.check();
-      logger.info(
-        { event: 'health.checked', state: report.state, userId: ctx.from?.id },
-        'health check requested',
-      );
-      await sendText(ctx, healthText(report, ctx.state.lang ?? 'fa'));
-    });
-  }
+  // The handler is registered inside `createBot`, before the generic text
+  // fallback; registering it here would be too late to ever run.
 
   // Installed before `bot.start()`, which long-polls and therefore never
   // resolves while the bot is healthy. Handlers registered after that `await`

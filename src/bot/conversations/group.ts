@@ -120,6 +120,15 @@ export function createGroupMiddleware(services: Services): MiddlewareFn<AppConte
     const text = ctx.message?.text?.trim();
     if (!text) return;
 
+    // These are private-chat commands. Answering with a clear hint is better
+    // than swallowing them or bouncing them into the private-flow middleware.
+    const command = text.split(/\s+/)[0]?.split('@')[0]?.toLowerCase();
+    const privateOnlyCommands = ['/health', '/stats', '/admin', '/app', '/plans', '/payments'];
+    if (command && privateOnlyCommands.includes(command)) {
+      await sendText(ctx, t('group.privateOnly', groupLang(ctx)));
+      return;
+    }
+
     const startsPoolCommand =
       text === '/pool' || text.startsWith('/pool ') || text.startsWith('/pool@');
     if (startsPoolCommand) {

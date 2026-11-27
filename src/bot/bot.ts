@@ -44,6 +44,7 @@ import { PLAN_OFFERS } from '../modules/billing/plan.catalog.js';
 import { settingsText } from './views/settings.views.js';
 import { helpText, aboutText } from './views/menu.views.js';
 import { analyticsText } from './views/analytics.views.js';
+import { healthText } from '../modules/health/health.service.js';
 import { ackCallback, editOrSend, sendText } from './helpers.js';
 import type { Services } from '../container.js';
 
@@ -117,6 +118,21 @@ function registerCommands(bot: Bot<AppContext>, services: Services, flowStore: F
     );
   });
 
+  // Group features have no meaning in a private chat. Without these explicit
+  // handlers the text fell through to the generic help reply, which made it look
+  // as if `/pool` did not exist at all.
+  bot.command('group', async (ctx) => {
+    if (ctx.chat?.type !== 'private') return;
+    await leaveFlow(ctx);
+    await sendText(ctx, t('group.groupOnly', ctx.state.lang));
+  });
+
+  bot.command('pool', async (ctx) => {
+    if (ctx.chat?.type !== 'private') return;
+    await leaveFlow(ctx);
+    await sendText(ctx, t('pool.groupOnly', ctx.state.lang));
+  });
+
   bot.command('help', async (ctx) => {
     await leaveFlow(ctx);
     await sendText(ctx, helpText(ctx.state.lang), mainMenuKeyboard(ctx.state.lang));
@@ -126,6 +142,21 @@ function registerCommands(bot: Bot<AppContext>, services: Services, flowStore: F
     await leaveFlow(ctx);
     await sendText(ctx, aboutText(ctx.state.lang), mainMenuKeyboard(ctx.state.lang));
   });
+
+  // Registered here, before the `message:text` fallback: a command added from
+  // main.ts would be registered after that catch-all and therefore never run.
+  if (featureFlags.isEnabled('healthCheck')) {
+    bot.command('health', async (ctx) => {
+      if (ctx.chat?.type !== 'private') return;
+      await flowStore.clear(ctx.state.user.id);
+      const report = await services.health.check();
+      logger.info(
+        { event: 'health.checked', state: report.state, userId: ctx.from?.id },
+        'health check requested',
+      );
+      await sendText(ctx, healthText(report, ctx.state.lang ?? 'fa'));
+    });
+  }
 
   bot.command('plans', async (ctx) => {
     if (!featureFlags.isEnabled('payments')) {

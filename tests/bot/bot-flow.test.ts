@@ -1061,6 +1061,14 @@ describe('group gift pool', () => {
     expect(telegram.lastText()).not.toContain('استخر «');
   });
 
+  it('explains private-only commands inside a group', async () => {
+    const { bot, telegram } = await buildBot();
+
+    await bot.handleUpdate(groupMessageUpdate('/health'));
+
+    expect(telegram.lastText()).toContain('فقط در چت خصوصی');
+  });
+
   it('refuses a second pool and supports remove/delete', async () => {
     const { bot, telegram } = await buildBot();
 
@@ -1080,6 +1088,31 @@ describe('group gift pool', () => {
 
     await bot.handleUpdate(groupMessageUpdate('/pool'));
     expect(telegram.lastText()).toContain('هنوز استخر هدیه‌ای در این گروه نیست');
+  });
+});
+
+describe('health command', () => {
+  it('answers /health instead of the generic help fallback', async () => {
+    const { bot, telegram } = await buildBot();
+
+    await bot.handleUpdate(messageUpdate('/health'));
+
+    expect(telegram.lastText()).toContain('وضعیت بات');
+    expect(telegram.lastText()).toContain('در دسترس');
+  });
+});
+
+describe('group commands in a private chat', () => {
+  it('answers with a group-specific hint instead of the generic help', async () => {
+    const { bot, telegram } = await buildBot();
+
+    await bot.handleUpdate(messageUpdate('/pool'));
+
+    expect(telegram.lastText()).toContain('استخر هدیه فقط داخل گروه');
+
+    await bot.handleUpdate(messageUpdate('/group'));
+
+    expect(telegram.lastText()).toContain('تولدهای گروه فقط داخل گروه');
   });
 });
 

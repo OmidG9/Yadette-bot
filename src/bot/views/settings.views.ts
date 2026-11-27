@@ -1,4 +1,6 @@
 import { t, languageDisplayName, type Language } from '../../shared/i18n/index.js';
+import { featureFlags } from '../../config/feature-flags.js';
+import { env } from '../../config/env.js';
 import { AVAILABLE_TIMEZONES } from '../../shared/utils/date.js';
 import { escapeHtml } from '../../shared/utils/text.js';
 import type { UserSettings } from '../../modules/settings/settings.repository.js';
@@ -17,6 +19,7 @@ export function settingsText(
   lang: Language,
   notice?: string,
   plan?: PlanEntitlements,
+  aiAvailable = false,
 ): string {
   const lines = [
     t('settings.title', lang),
@@ -31,6 +34,19 @@ export function settingsText(
   if (plan) {
     const name = plan.plan === 'plus' ? 'Plus' : plan.plan === 'family' ? 'خانواده' : 'رایگان';
     lines.push(t('settings.planCurrent', lang, { plan: name }));
+  }
+
+  if (featureFlags.isEnabled('ai') && aiAvailable) {
+    // A consent for an older policy version is no longer authorization; the
+    // settings screen must say "off" so the next assistant tap asking for
+    // consent does not look like a bug.
+    const consentValid =
+      settings.aiConsentAt != null &&
+      settings.aiConsentVersion === env.AI_CONSENT_VERSION;
+    lines.push(
+      consentValid ? t('settings.aiOn', lang) : t('settings.aiOff', lang),
+      t('settings.aiHint', lang),
+    );
   }
 
   lines.push('', t('settings.dataHint', lang));

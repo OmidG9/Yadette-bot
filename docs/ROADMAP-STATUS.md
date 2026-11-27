@@ -3,21 +3,23 @@
 > **مرجع سند:** `Prompts/Yadette — Product Roadmap & Development Phases.md`
 > **تاریخ گزارش:** 2026-11-27
 > **نسخه پروژه:** `0.2.0`
-> **وضعیت کد:** typecheck ✅ · lint ✅ · unit test ✅ (543/543) · build ✅ · CI ✅ · integration test (روی دیتابیس تست محلی اجرا نشد)
+> **وضعیت کد:** typecheck ✅ · lint ✅ · unit test ✅ (627/627 در ۴۸ فایل) · integration ✅ (112/112 در ۷ فایل) · build ✅ · CI ✅
 > **روش ممیزی:** بررسی کامل repository و تطبیق خط‌به‌خط با بندهای Roadmap
 
 > 🆕 **آدیت ۲۰۲۶-۱۱-۲۵ (تست بار و باگ‌یابی):** کل مسیر کاربر با ۱۰٬۰۰۰ کاربر همزمان و ۷۰٬۰۰۰ آپدیت روی PostgreSQL واقعی تست شد (۰ خطا، ۰ نشت داده) و ۱۰٬۰۰۰ یادآوری با دو worker همزمان دقیقاً یک‌بار ارسال شد. ۱۸ باگ/ریسک — از جمله اسکن O(users) در scheduler، ارسال برای شخص حذف‌شده، و بی‌اعتبار نشدن لاگ بعد از ویرایش تولد — رفع شد. جزئیات: [`BUGFIX-REPORT.md`](BUGFIX-REPORT.md) · نتیجهٔ بار: [`load-test-results.md`](load-test-results.md).
 >
 > 💎 **فاز درآمد (P10) شروع شد:** سه طرح Free/Plus/Family، سقف ۱۰ نفر در Free، مدل‌های `Subscription`/`Payment`/`FamilyMembership`، پرداخت Sandbox/Stars/Zarinpal/کارت‌به‌کارت/کریپتو، تأیید ادمین، و خروجی `.ics` با آلارم پیاده‌سازی شدند. B2B حذف شد. پلن: [`MONETIZATION-PLAN.md`](MONETIZATION-PLAN.md) · راهنمای اتصال: [`PAYMENTS-SETUP.md`](PAYMENTS-SETUP.md).
 
-> ✅ **فاز P1 بسته شد.** هر ۹ بند بخش ۳ Roadmap پیاده‌سازی و تست شده‌اند (جز تست دستی Docker — Docker روی این ماشین نصب نیست).
+> ✅ **فاز P1 بسته شد.** هر ۹ بند بخش ۳ Roadmap پیاده‌سازی و تست شده‌اند (جز تست دستی Docker — Docker daemon روی این ماشین در دسترس نبود).
+
+> 🤖 **فاز P3 (AI Layer) بسته شد.** انتزاع `AIService`/`AIProvider`، آداپتور OpenAI و Gemini، fallback، پیشنهاد کادو، پیام تولد، کپشن استوری، consent نسخه‌دار، rate limit دقیقه‌ای، سقف درخواست/توکن روزانه، لاگ بدون محتوا و تست‌های unit/integration/bot-flow. پیش‌فرض خاموش است و بدون `AI_API_KEY` هیچ UIای نمی‌سازد. جزئیات: [`AI.md`](AI.md).
 
 ---
 
 ## ۱. خلاصه اجرایی
 
 ```text
-پیشرفت کل Roadmap (P0 → P11)   ████████████████████████████████████████████░░░░░░░░░░░░░░░░  73%
+پیشرفت کل Roadmap (P0 → P11)   █████████████████████████████████████████████████░░░░░░░░░░░░  85%
 ```
 
 | فاز | نام | وضعیت | درصد |
@@ -25,7 +27,7 @@
 | P0 | MVP / Foundation | ✅ کامل | **100%** |
 | P1 | UX + Reliability | ✅ کامل | **100%** |
 | P2 | Gift System | ✅ کامل | **100%** |
-| P3 | AI Layer | ⬜ شروع نشده | 0% |
+| P3 | AI Layer | ✅ کامل | **100%** |
 | P4 | Group Birthday | ✅ کامل | **100%** |
 | P5 | Group Gift Pool | ✅ کامل | **100%** |
 | P6 | Birthday Planner | ⬜ شروع نشده | 0% |
@@ -41,7 +43,7 @@
 
 **✅ چیزی نمانده — MVP بسته شد.** هر ۲۷ بند قابلیتی Phase 0 (MVP) در Roadmap پیاده‌سازی و تست شده است، و هر پنج کار پایانی انتشار هم انجام شده‌اند.
 
-> **چقدر تا کل Roadmap؟** ۷۳٪ — یعنی ۲۷٪ باقی است، اما طبق قانون خود Roadmap (§22) این فازها **نباید** الان ساخته شوند؛ تا زمانی که کاربر واقعی و رفتار محصول دیده نشود.
+> **چقدر تا کل Roadmap؟** ۸۵٪ — یعنی ۱۵٪ باقی است (عمدتاً Planner/Personalization و بخشی از Monetization/Scale)، اما طبق قانون خود Roadmap (§22) این فازها **نباید** بدون دیدن رفتار کاربر واقعی ساخته شوند.
 
 ---
 
@@ -51,27 +53,29 @@
 |---|---|---|
 | Typecheck | `pnpm typecheck` | ✅ PASS — ۰ خطا، ۰ warning (`strict` + `noUncheckedIndexedAccess`) |
 | Lint | `pnpm lint` | ✅ PASS — ۰ خطا (type-checked ruleset، `no-explicit-any: error`) |
-| Unit tests | `pnpm test` | ✅ PASS — **۴۰ فایل / ۵۱۰ تست / ۰ fail** |
-| Integration tests | `pnpm test:integration` | ✅ PASS — **۴ فایل / ۹۱ تست / ۰ fail** روی PostgreSQL ۱۸ واقعی |
+| Unit tests | `pnpm test` | ✅ PASS — **۴۸ فایل / ۶۲۷ تست / ۰ fail** |
+| Integration tests | `pnpm test:integration` | ✅ PASS — **۷ فایل / ۱۱۲ تست / ۰ fail** روی PostgreSQL ۱۸ واقعی |
 | Search folding parity | `pnpm db:check-search-folding` | ✅ PASS — ۱۳ نمونه، تطبیق کاملِ نرمال‌سازی TS و SQL |
 | Build | `pnpm build` | ✅ PASS — `prisma generate` + `tsc -p tsconfig.build.json` |
 | Build smoke test | اجرای `dist/` | ✅ PASS — اتصال DB، ساخت container، و کوئری واقعی Repository |
 | Aggregate | `pnpm validate` | typecheck → lint → test → build |
 | Aggregate | `pnpm validate:full` | + تست‌های دیتابیسی |
 
+> ℹ️ نقش دیتابیس محلی اجازهٔ `CREATE DATABASE` (shadow) نمی‌دهد؛ بنابراین integration در این اجرا روی schema موقت `integration_test` در همان PostgreSQL و با همان migrationها اجرا و بعد حذف شد. روی CI با کاربر سرویس، `pnpm test:integration` مستقیم اجرا می‌شود.
+
 ### آمار کد
 
 | شاخص | مقدار |
 |---|---|
-| فایل `.ts` در `src/` | ۱۰۴ |
-| خطوط `.ts` در `src/` | ۸,۵۷۵ |
-| فایل تست یونیت | ۳۱ |
-| فایل تست یکپارچه | ۴ + ۷ helper/setup |
-| خطوط تست | ۴,۷۱۲ یونیت + ۹۲۶ یکپارچه |
-| Model در Prisma | ۷ |
-| Migration | ۳ |
-| Index در دیتابیس | ۱۳ + ایندکس `Person.searchText` |
-| Commit | ۹ (remote تنظیم نشده، tag ندارد) |
+| فایل `.ts` در `src/` | ۱۵۵ |
+| خطوط `.ts` در `src/` | ۱۷,۷۸۱ |
+| فایل تست یونیت | ۴۸ |
+| فایل تست یکپارچه | ۷ + helper/setup |
+| خطوط تست | ۸,۰۷۷ یونیت + ۱,۳۱۹ یکپارچه |
+| Model در Prisma | ۲۰ |
+| Migration | ۱۰ |
+| Index/Unique در دیتابیس | ۳۸ |
+| Commit | ۲۲ |
 
 > ⚠️ کار uncommitted وجود دارد و **سالم** است (تست‌های جدید + تغییرات P1). طبق قوانین مخزن باید commit شود.
 
@@ -85,18 +89,18 @@
 src/
 ├── main.ts              entrypoint + graceful shutdown (SIGINT/SIGTERM/unhandledRejection)
 ├── container.ts         composition root — تنها فایلی که prisma را وارد گراف ماژول‌ها می‌کند
-├── bot/                 لایه Telegram (۲۴ فایل)
+├── bot/                 لایه Telegram (۶۲ فایل)
 │   ├── context.ts       AppContext / AppState
 │   ├── middleware/      error → hydrateUser → flow
 │   ├── commands/        /start, /cancel
-│   ├── conversations/   add-person, edit-person, add-interest, flow.store, flow
-│   ├── callbacks/       data.ts (Zod parser) + 4 dispatcher
-│   ├── keyboards/       5 keyboard factory
-│   └── views/           4 view renderer
-├── modules/             دامنه‌ها (۱۱ فولدر)
+│   ├── conversations/   add/edit person، جستجو، هدیه، گروه/استخر و flow store
+│   ├── callbacks/       data.ts (Zod parser) + ۸ dispatcher
+│   ├── keyboards/       ۱۱ keyboard factory
+│   └── views/           ۱۹ view renderer
+├── modules/             دامنه‌ها
 │   ├── users/ · people/ · birthdays/ · reminders/ · settings/   ← فعال
-│   ├── gifts/ · groups/ · analytics/ · miniapp/                 ← فعال (P2/P4/P8/P9)
-│   └── ai/ · messages/ · wishlist/                              ← استاب غیرفعال
+│   ├── gifts/ · groups/ · analytics/ · miniapp/ · ai/           ← فعال (P2/P3/P4/P5/P8/P9)
+│   └── messages/ · wishlist/                                    ← استاب غیرفعال (پیش از فاز خودشان)
 ├── jobs/                birthday-reminder.job.ts · group-birthday.job.ts
 ├── shared/              config/errors/i18n/logger/utils
 ├── config/ · database/ · types/
@@ -241,20 +245,24 @@ Roadmap §3.7 — Definition of Done:
 
 ---
 
-### فاز P3 — AI Layer → **0%** ⬜
+### فاز P3 — AI Layer → **100%** ✅
 
 | قابلیت | وضعیت | شواهد |
 |---|---|---|
-| AI abstraction (5.1) | ❌ | `modules/ai/ai.service.ts` فقط یک interface با متدهایی که `Promise<never>` برمی‌گردانند |
-| Provider abstraction (5.1) | ❌ | هیچ `AIProvider` interface، هیچ OpenAI/Gemini adapter، هیچ متغیر محیطی `AI_*` |
-| Gift suggestions (5.2) | ❌ | — |
-| Birthday Message (5.3) | ❌ | `modules/messages/message.service.ts:16` استاب |
-| Story Caption (5.4) | ❌ | — |
-| Personalization (5.5) | ❌ | — |
-| Cost Control (5.6) | ❌ | هیچ rate limit / token limit / usage tracking |
+| AI abstraction (5.1) | ✅ | `modules/ai/ai.service.ts` — `AIService` با سه operation؛ هیچ دانشی از Telegram/Prisma ندارد |
+| Provider abstraction (5.1) | ✅ | `AIProvider`، `OpenAIProvider` (Chat Completions + gateway سازگار)، `GeminiProvider`، `AIProviderChain` با fallback؛ ۱۵ متغیر `AI_*` |
+| Gift suggestions (5.2) | ✅ | `suggestGifts` با علایق/بودجه/تاریخچه/ویش‌لیست؛ فیلتر قطعی خارج از بودجه و هدیهٔ تکراری، حتی اگر مدل رعایت نکند |
+| Birthday Message (5.3) | ✅ | پنج لحن (`emotional/funny/friendly/formal/short`)، پاک‌سازی نقل‌قول/code fence و سقف طول |
+| Story Caption (5.4) | ✅ | یک فراخوانی، سه خروجی JSON: استوری/وضعیت/کپشن با اعتبارسنجی Zod |
+| Personalization (5.5) | ✅ | فقط با consent نسخه‌دار؛ فقط فیلدهای لازم همان شخص؛ بدون آیدی/یوزرنیم/لیست کامل |
+| Cost Control (5.6) | ✅ | rate limit دقیقه‌ای + سقف درخواست/توکن روزانه در PostgreSQL (رزرو اتمیک) + timeout + token cap + fallback |
+| AI logging | ✅ | `ai.request` فقط operation/provider/model/duration/tokens/userId — بدون prompt یا متن مدل |
+| Privacy controls | ✅ | `User.aiConsentAt/aiConsentVersion` + صفحهٔ consent + خاموش‌کردن فوری + cascade حذف `AiUsage` |
+| Tests | ✅ | ۳۳ تست unit + ۴ تست Bot Flow + ۵ تست integration · migration `20261127170000_p3_ai` |
 
-> ✅ **قانون Roadmap §25 رعایت شده**: AI وارد Core نشده، `AI_MODULE_ENABLED = false`.
-> ✅ **Seam آماده است**: README صریحاً «AI seam reserved» را ذکر می‌کند.
+> ✅ **قانون Roadmap §25 رعایت شده**: AI وارد Core نشده و مسیر تولد/یادآوری هیچ فراخوانی AI ندارد.
+> ✅ **پیش‌فرض امن**: `AI_ENABLED=false`؛ حتی با روشن‌بودن پرچم، نبود کلید UI را پنهان می‌کند.
+> 📖 مستند کامل: [`AI.md`](AI.md).
 
 ---
 
@@ -296,8 +304,8 @@ Roadmap §3.7 — Definition of Done:
 | Product Metrics | ✅ | `/stats` ادمین: کاربران، فعال ۲۴س/۷روز، افراد، نرخ ارسال یادآوری، هدیه‌ها |
 | Active Users | ✅ | `lastSeenAt` با بازهٔ ۲۴ ساعت و ۷ روز |
 | Retention D1/D7/D30 | ✅ | یک کوئری تجمیعی SQL روی `User` — cohort و بازگشت |
-| Feature Usage | ✅ | رویدادهای `feature_dashboard/search/calendar/gifts` (یک‌بار در روز برای هر کاربر) |
-| Gift / AI / Group Usage | ✅ / آماده | هدیه و گروه پیاده‌سازی شده؛ رویداد AI در فهرست بسته رزرو است |
+| Feature Usage | ✅ | رویدادهای `feature_dashboard/search/calendar/gifts/ai` (یک‌بار در روز برای هر کاربر) |
+| Gift / AI / Group Usage | ✅ | هدیه، گروه و AI پیاده‌سازی شده؛ AI سقف مصرف جداگانه دارد |
 | Privacy | ✅ | `userKey = HMAC-SHA256(ANALYTICS_SECRET, userId)`، بدون اسم/یادداشت/متن پیام + حذف با پاک‌کردن حساب |
 | Kill switch | ✅ | `ANALYTICS_ENABLED=false` کل مسیر را no-op می‌کند |
 | Tests | ✅ | ۸ تست سرویس + ۲ تست ویو + تست Bot Flow برای wiring · migration `20261127131042_p8_analytics` |
@@ -317,11 +325,11 @@ Roadmap §3.7 — Definition of Done:
 | پیش‌نمایش طراحی | ✅ | `?preview=1` و `?preview=admin` با دادهٔ نمونه |
 | Tests | ✅ | ۵ تست auth، ۳ تست HTTP server و round-trip کیبورد مینی‌اپ |
 
-### فاز P10 — Monetization → **0%** ⬜
-طبق Roadmap §12 عمداً بعد از مشاهدهٔ استفادهٔ واقعی.
+### فاز P10 — Monetization → **40%** 🟡
+سه طرح Free/Plus/Family، پرداخت Sandbox/Stars/Zarinpal/کارت/کریپتو و تأیید ادمین پیاده‌سازی شده؛ پرداخت واقعی نیازمند credentials و دیدن استفادهٔ واقعی است.
 
-### فاز P11 — Scale → **0%** ⬜
-طبق Roadmap §13 عمداً بعد از مشاهدهٔ load واقعی.
+### فاز P11 — Scale → **15%** 🟡
+پایه‌گذاری Scheduler/جدا‌سازی job انجام شده؛ Redis/BullMQ طبق Roadmap §13 عمداً تا دیدن load واقعی اضافه نمی‌شود.
 
 ---
 
@@ -339,7 +347,7 @@ Roadmap §3.7 — Definition of Done:
 | Payments | `PAYMENTS_ENABLED` | روشن | ✅ |
 | Gifts | `GIFTS_ENABLED` | روشن | ✅ |
 | Groups | `GROUPS_ENABLED` | روشن | ✅ |
-| AI | `AI_ENABLED` | خاموش | ⬜ هنوز UI ندارد |
+| AI | `AI_ENABLED` | خاموش | ✅ UI آماده؛ برای نمایش، `AI_ENABLED=true` **و** `AI_API_KEY` لازم است |
 
 > قانون Roadmap §17 رعایت شده: پرچم جای منطق کسب‌وکار را نمی‌گیرد و فقط **دسترسی/نمایش** را کنترل می‌کند؛ خاموش‌کردن یک پرچم داده را خراب نمی‌کند.
 
@@ -351,7 +359,7 @@ Roadmap §3.7 — Definition of Done:
 |---|---|---|---|
 | 1 | Commit کارهای uncommitted | ✅ انجام شد | ۱۸ فایل + کار جدید، commit شد |
 | 2 | رفع ارجاع شکسته `docs/` | ✅ انجام شد | `src/shared/logger/index.ts:21` اصلاح شد و `docs/logging.md` ساخته شد |
-| 3 | تأیید `pnpm build` و اجرای واقعی | 🟡 **نیمه‌کاره** | `pnpm build` ✅ و smoke test روی `dist/` ✅. **اما Docker روی این ماشین نصب نیست** (`docker` = command not found)، پس مسیر `docker compose` فقط بازبینی ایستا شد، نه اجرای واقعی |
+| 3 | تأیید `pnpm build` و اجرای واقعی | 🟡 **نیمه‌کاره** | `pnpm build` ✅ و smoke test روی `dist/` ✅. **اما Docker daemon روی این ماشین در دسترس نبود** (CLI نصب است ولی engine بالا نیامد)، پس مسیر `docker compose` فقط بازبینی ایستا شد، نه اجرای واقعی |
 | 4 | افزودن `.gitattributes` | ✅ انجام شد | `* text=auto eol=lf` + استثنای binary و فایل‌های ویندوزی. هشدار CRLF حذف شد |
 | 5 | اولین تست Integration با دیتابیس واقعی | ✅ انجام شد | ۹۱ تست روی PostgreSQL واقعی، ۴ فایل، با guard ایمنی |
 
@@ -439,7 +447,7 @@ Roadmap §3.7 — Definition of Done:
 
 | # | مورد | شدت | توضیح |
 |---|---|---|---|
-| 1 | **مسیر Docker فقط بازبینی ایستا** | 🟠 متوسط | Docker روی این ماشین نصب نیست، پس `docker compose up --build` هرگز اجرا نشده. YAML هر دو فایل پارس و از نظر پاس‌دادن پرچم‌ها و build context تست شده، ولی اجرای واقعی هنوز تأیید نشده |
+| 1 | **مسیر Docker فقط بازبینی ایستا** | 🟠 متوسط | Docker daemon روی این ماشین در دسترس نبود، پس `docker compose up --build` هرگز اجرا نشده. YAML هر دو فایل پارس و از نظر پاس‌دادن پرچم‌ها و build context تست شده، ولی اجرای واقعی هنوز تأیید نشده |
 | 2 | نبود CI | ✅ **رفع شد** | `.github/workflows/validate.yml` کل `pnpm validate:full` را با PostgreSQL سرویس روی push و PR اجرا می‌کند. (تا وقتی remote تنظیم نشود، خود workflow اجرا نمی‌شود) |
 | 3 | نبود backoff در retry | ✅ **رفع شد** | `reminders/retry.ts` با backoff نمایی، سقف ۶ ساعت و ۶ تلاش. سطر `pending` دیگر حذف نمی‌شود، پس یادآوری گم نمی‌شود |
 | 4 | نبود health check | ✅ **رفع شد** | دستور `/health` با سه حالت `ok`/`degraded`/`down` و پشت پرچم. سطح ۲ (compose healthcheck) و metrics هنوز باقی است |
@@ -465,7 +473,7 @@ Roadmap §3.7 — Definition of Done:
 
 برای جلوگیری از scope creep، این‌ها **عمداً** ساخته نشده‌اند و نباید ساخته شوند:
 
-- ❌ AI (فاز ۳) — AI هرگز نباید وارد Core Business Logic شود
+- ✅ AI (فاز ۳) — پیاده‌سازی شد؛ همچنان بیرون از Core و پیش‌فرض خاموش است
 - ❌ Redis / BullMQ (فاز ۱۱) — تا وقتی load واقعی نیاز را ثابت نکند
 - ❌ Microservices — Modular Monolith فعلی کافی است
 - ✅ Payment Sandbox/Stars/Zarinpal/دستی (فاز ۱۰) — پیاده‌سازی شد؛ پرداخت واقعی نیازمند credentials است
@@ -480,11 +488,11 @@ Roadmap §3.7 — Definition of Done:
 
 ```text
 کل Roadmap (P0 → P11)
-████████████████████████████████████████████░░░░░░░░░░░░░░░░  73%
+█████████████████████████████████████████████████░░░░░░░░░░░░  85%
   P0  MVP               ████████████████████  100%  ✅
   P1  UX + Reliability   ████████████████████  100%  ✅
   P2  Gift System       ████████████████████  100%  ✅
-  P3  AI                ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
+  P3  AI                ████████████████████  100%  ✅
   P4  Groups            ████████████████████  100%  ✅
   P5  Gift Pool         ████████████████████  100%  ✅
   P6  Planner           ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
@@ -506,10 +514,10 @@ Roadmap §3.7 — Definition of Done:
 ۴. درصد کل = Σ(درصد فاز × وزن فاز) ÷ ۱۰۷
 
 ```text
-(1.00×20) + (1.00×16) + (1.00×14) + (0×12) + (1.00×10)
+(1.00×20) + (1.00×16) + (1.00×14) + (1.00×12) + (1.00×10)
 + (1.00×8) + (0×7) + (0×6) + (1.00×5) + (1.00×4)
-+ (0.40×3) + (0.15×2) = 78.5
-78.5 ÷ 107 = 73.4%  →  73%
++ (0.40×3) + (0.15×2) = 90.5
+90.5 ÷ 107 = 84.6%  →  85%
 ```
 
 > ⚠️ این اعداد **تخمین بر پایهٔ شواهد کد** هستند، نه زمان‌بندی. طبق خود Roadmap §23 این Barها «رتبه‌بندی محصولی نیستند؛ صرفاً نشان‌دهندهٔ ترتیب پیشنهادی توسعه و وابستگی فنی Featureها».
@@ -520,17 +528,17 @@ Roadmap §3.7 — Definition of Done:
 
 | بند | وضعیت |
 |---|---|
-| Featureها کامل باشند | ✅ برای P0 و P1 |
-| Edge Caseها بررسی شده باشند | ✅ (۲۴ تست `birthday.calc` شامل sweep ۴۰۰ روزه؛ Esfand 30؛ سال نامعلوم · کاربر حذف‌شده · اسفند ۳۰ · مالکیت snooze) |
-| Tests نوشته شده باشند | ✅ ۵۱۰ تست یونیت در ۴۰ فایل (+ تست‌های یکپارچه روی دیتابیس واقعی) |
+| Featureها کامل باشند | ✅ برای P0، P1، P2، P3، P4، P5، P8 و P9 |
+| Edge Caseها بررسی شده باشند | ✅ (sweep ۴۰۰ روزه؛ Esfand 30؛ سال نامعلوم · کاربر حذف‌شده · مالکیت snooze · consent قدیمی · سقف توکن · fallback provider) |
+| Tests نوشته شده باشند | ✅ ۶۲۷ تست یونیت در ۴۸ فایل + ۱۱۲ تست یکپارچه روی دیتابیس واقعی |
 | Tests قبلی Pass باشند | ✅ ۱۰۰٪ |
-| Database migration انجام شده باشد | ✅ ۳ migration · جدول‌های `NotificationLog`/`Snooze` و ستون `Person.searchText` · روی دیتابیس تست هم اجرا و تأیید شد |
-| Security بررسی شده باشد | 🟡 input validation با Zod ✅ · ownership checks ✅ · redaction ✅ · rate limiting ❌ (طبق Roadmap بعد از MVP) |
+| Database migration انجام شده باشد | ✅ ۱۰ migration · `NotificationLog`/`Snooze`/`Person.searchText`/`AiUsage` + ستون‌های consent · روی دیتابیس تست هم اجرا و تأیید شد |
+| Security بررسی شده باشد | 🟡 input validation با Zod ✅ · ownership checks ✅ · redaction ✅ · rate limit AI ✅ · rate limit عمومی هنوز طبق Roadmap بعد از MVP |
 | Error handling وجود داشته باشد | ✅ `AppError` hierarchy + `bot.catch` + middleware |
 | Logging مناسب | ✅ pino ساختاریافته با redaction · سیاست مستند در `docs/logging.md` |
 | Documentation به‌روز باشد | ✅ README + `docs/logging.md` + `.env.example` + همین سند |
-| Feature flag تنظیم شده باشد | ✅ `config/feature-flags.ts` با ۸ پرچم · همه در `.env.example` مستند **و** همه صریحاً به سرویس `bot` در compose پاس داده می‌شوند (تضمین‌شده با تست) |
-| UI کامل باشد | ✅ برای P0 و P1 |
+| Feature flag تنظیم شده باشد | ✅ `config/feature-flags.ts` با ۹ پرچم · همه در `.env.example` مستند **و** همه (به‌همراه تنظیمات `AI_*`) صریحاً به سرویس `bot` در compose پاس داده می‌شوند (تضمین‌شده با تست) |
+| UI کامل باشد | ✅ برای P0، P1، P2، P3، P4، P5، P8 و P9 |
 | Feature نصفه در UI نشان داده نشود | ✅ پرچم خاموش = نه دکمه، نه فرمان، نه مسیر callback |
 
 ---
@@ -547,7 +555,8 @@ Roadmap §3.7 — Definition of Done:
    - **bucket خالی کل heading را حذف می‌کرد**، پس شکل صفحه با هر تولد تازه عوض می‌شد. حالا هر سه heading با پیام خالیِ خودش همیشه رندر می‌شوند (`emptyToday`/`emptyWeek`/`emptyLater` که دو موردشان قبلاً اصلاً استفاده نمی‌شدند). ۶ تست در `tests/bot/dashboard.view.test.ts`.
    - **کیبورد snooze هرگز تست نمی‌شد.** fake در `reminder-job.test.ts` آرگومان سوم `sendMessage` را دور می‌ریخت، پس اینکه دکمه‌ها واقعاً به پیام می‌رسند اصلاً قابل‌بررسی نبود و می‌توانست حذف شود بی‌آنکه هیچ تستی قرمز شود. حالا هم مسیر روشن و هم خاموشِ پرچم پوشش دارد.
 4. **کد مرده حذف شد:** `bot/chat-ux.ts` و `bot/views/chat.views.ts` هیچ importer نداشتند و تنها بلوک ترجمهٔ فارسیِ خراب‌شده (`chat.*`) را مصرف می‌کردند؛ حذفشان هم آن نوار متنِ معیوب را پاک کرد و هم typecheck را که به‌خاطر کلیدهای حذف‌شده شکسته بود برگرداند. (production retry واقعی `modules/reminders/retry.ts` است و دست‌نخورده ماند.)
-5. **تنها کار باقی‌مانده در P1:** اجرای واقعی `docker compose up --build` روی یک ماشین با Docker — Docker روی این ماشین نصب نیست.
+5. **تنها کار باقی‌مانده در P1:** اجرای واقعی `docker compose up --build` روی یک ماشین با Docker — Docker daemon روی این ماشین در دسترس نبود.
 6. **بعد:** workflow روی `origin` ست شده و هر push را اجرا می‌کند. اولین اجرای واقعی‌اش را ببین — به‌خصوص چون دو خطای build (import بی‌استفاده و `async` بدون `await`) با سه کامیت موازی وارد شده بود و فقط با همین گیت‌ها لو رفتند.
 7. **ریسک‌های باز P1:** هیچ‌کدام در کد. تنها کار تأییدنشده، اجرای واقعی مسیر Docker است.
-8. **توقف:** تا دیدن رفتار کاربر واقعی، وارد Phase 2+ نشو.
+8. **فاز P3 بسته شد:** ۳۳ تست provider/prompt/service + ۴ تست Bot Flow + ۵ تست integration روی PostgreSQL واقعی. مهم‌ترین تصمیم‌ها: consent نسخه‌دار، فیلتر قطعی بودجه/تاریخچه مستقل از مدل، و لاگ بدون محتوا. تنها کار باقی‌مانده، تنظیم کلید واقعی provider و اجرای یک smoke test با شبکه است (در CI عمداً شبکه جعلی است).
+9. **توقف:** تا دیدن رفتار کاربر واقعی، سراغ P6/P7 (Planner/Personalization) نرو.

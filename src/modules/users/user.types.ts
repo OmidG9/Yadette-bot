@@ -10,6 +10,10 @@ export interface UserRecord {
   timezone: string;
   language: Language;
   reminderEnabled: boolean;
+  /** Phase 3 — when the user accepted the AI privacy policy, if ever. */
+  aiConsentAt: Date | null;
+  /** Version of the accepted policy; an old version stops authorizing requests. */
+  aiConsentVersion: number | null;
   lastSeenAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

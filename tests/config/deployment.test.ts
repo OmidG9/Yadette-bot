@@ -23,6 +23,43 @@ function botServiceBlock(): string {
   return lines.slice(start, end === -1 ? undefined : end).join('\n');
 }
 
+/**
+ * Phase 3 — the AI provider settings are read from the environment. Compose
+ * only forwards variables listed in the bot service, so a key configured in
+ * `.env` would otherwise be invisible inside the container.
+ */
+const AI_KEYS = [
+  'AI_PROVIDER',
+  'AI_API_KEY',
+  'AI_MODEL',
+  'AI_BASE_URL',
+  'AI_FALLBACK_PROVIDER',
+  'AI_FALLBACK_API_KEY',
+  'AI_FALLBACK_MODEL',
+  'AI_FALLBACK_BASE_URL',
+  'AI_TIMEOUT_MS',
+  'AI_MAX_OUTPUT_TOKENS',
+  'AI_MAX_INPUT_CHARS',
+  'AI_REQUESTS_PER_MINUTE',
+  'AI_REQUESTS_PER_DAY',
+  'AI_TOKENS_PER_DAY',
+  'AI_CONSENT_VERSION',
+] as const;
+
+describe('AI settings are configurable in a deployed environment', () => {
+  const block = botServiceBlock();
+
+  for (const key of AI_KEYS) {
+    it(`passes ${key} into the bot container`, () => {
+      expect(block).toMatch(new RegExp(`^\\s+${key}:`, 'm'));
+    });
+
+    it(`documents ${key} in .env.example`, () => {
+      expect(envExample).toContain(`${key}=`);
+    });
+  }
+});
+
 describe('feature flags are configurable in a deployed environment', () => {
   const block = botServiceBlock();
 

@@ -22,6 +22,7 @@ const EVENT_PROPERTIES: Record<AnalyticsEventName, readonly string[]> = {
   feature_search: [],
   feature_calendar: [],
   feature_gifts: [],
+  feature_ai: [],
   person_created: ['hasBirthYear', 'interestCount', 'reminderCount'],
   person_deleted: [],
   reminder_delivered: ['daysBefore'],

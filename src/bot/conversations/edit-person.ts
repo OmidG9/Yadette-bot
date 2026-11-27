@@ -94,7 +94,12 @@ async function showDetails(
   await editOrSend(
     ctx,
     `${lead}\n\n${personDetailsText(upcoming, ctx.state.lang)}`,
-    personDetailsKeyboard(personId, ctx.state.lang, person.interests.length > 0),
+    personDetailsKeyboard(
+      personId,
+      ctx.state.lang,
+      person.interests.length > 0,
+      services.ai.available,
+    ),
   );
 }
 

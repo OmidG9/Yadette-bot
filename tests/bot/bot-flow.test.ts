@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Update } from 'grammy/types';
 import { createBot } from '../../src/bot/bot.js';
 import { featureFlags } from '../../src/config/feature-flags.js';
+import { env } from '../../src/config/env.js';
 import { UserService } from '../../src/modules/users/user.service.js';
 import { PersonService } from '../../src/modules/people/person.service.js';
 import { BirthdayService } from '../../src/modules/birthdays/birthday.service.js';
@@ -17,6 +18,8 @@ import { AnalyticsService } from '../../src/modules/analytics/analytics.service.
 import { FakeAnalyticsRepository } from '../helpers/fake-analytics.repository.js';
 import { GroupService } from '../../src/modules/groups/group.service.js';
 import { GroupPoolService } from '../../src/modules/groups/group-pool.service.js';
+import { AIService } from '../../src/modules/ai/ai.service.js';
+import { FakeAIUsageRepository } from '../helpers/fake-ai.repository.js';
 import { FakeGroupRepository } from '../helpers/fake-group.repository.js';
 import { FakeGroupPoolRepository } from '../helpers/fake-group-pool.repository.js';
 import { FakeGiftRepository } from '../helpers/fake-gift.repository.js';
@@ -33,7 +36,13 @@ import type {
   UserSettings,
 } from '../../src/modules/settings/settings.repository.js';
 import type { Services } from '../../src/container.js';
+import type { AIProvider, AIProviderRequest } from '../../src/modules/ai/ai.types.js';
 import {
+  aiActionCallback,
+  aiConsentAnswerCallback,
+  aiConsentCallback,
+  aiMenuCallback,
+  aiToneCallback,
   calendarExportCallback,
   calendarMonthCallback,
   flowBackCallback,
@@ -44,6 +53,7 @@ import {
   paymentCreateCallback,
   planBuyCallback,
   planViewCallback,
+  settingsAiCallback,
   snoozeAskCallback,
   snoozeDoCallback,
 } from '../../src/bot/callbacks/data.js';
@@ -196,6 +206,8 @@ class MemorySettingsRepository implements SettingsRepository {
       timezone: 'Asia/Tehran',
       language: 'fa',
       reminderEnabled: true,
+      aiConsentAt: null,
+      aiConsentVersion: null,
       ...this.rows.get(userId),
       ...input,
     };
@@ -264,6 +276,7 @@ async function buildBot(options?: {
   calendarFeed?: CalendarFeedService;
   analytics?: AnalyticsService;
   chatMemberStatus?: string;
+  aiProvider?: AIProvider;
 }): Promise<{
   bot: ReturnType<typeof createBot>;
   telegram: ReturnType<typeof telegramFake>;
@@ -272,6 +285,7 @@ async function buildBot(options?: {
   billing: FakeBillingRepository;
   plans: PlanService;
   flowStore: MemoryFlowStore;
+  aiUsage: FakeAIUsageRepository;
 }> {
   const people = new FakePersonRepository();
   const users = new FakeUserRepository([fakeUser()]);
@@ -281,22 +295,56 @@ async function buildBot(options?: {
   const flowStore = new MemoryFlowStore();
   const personService = new PersonService(people, undefined, plans);
   const groupService = new GroupService(new FakeGroupRepository(), 'Asia/Tehran');
+  const settingsService = new SettingsService(new MemorySettingsRepository());
+  // The real hydrate middleware always finds a User row with settings; seed the
+  // in-memory equivalent so a settings read is not a NotFound in tests.
+  await settingsService.setRemindersEnabled('user1', true);
+  const birthdayService = new BirthdayService(people, users);
+  const giftService = new GiftService(new FakeGiftRepository(), personService);
+  const aiUsage = new FakeAIUsageRepository();
+
+  const aiService = new AIService({
+    provider: options?.aiProvider ?? null,
+    usage: aiUsage,
+    consent: {
+      get: async (userId) => {
+        const current = await settingsService.get(userId);
+        return {
+          aiConsentAt: current.aiConsentAt ?? null,
+          aiConsentVersion: current.aiConsentVersion ?? null,
+        };
+      },
+    },
+    gifts: giftService,
+    people: personService,
+    birthdays: birthdayService,
+    config: {
+      requestsPerMinute: 5,
+      requestsPerDay: 20,
+      tokensPerDay: 50_000,
+      maxInputChars: 6_000,
+      maxOutputTokens: 500,
+      timeoutMs: 20_000,
+      consentVersion: env.AI_CONSENT_VERSION,
+    },
+  });
 
   const services: Services = {
     users: new UserService(users, 'Asia/Tehran'),
     persons: personService,
-    birthdays: new BirthdayService(people, users),
+    birthdays: birthdayService,
     reminders: new ReminderService(reminders, users),
-    settings: new SettingsService(new MemorySettingsRepository()),
+    settings: settingsService,
     health: new HealthService({ ping: async () => 1 }),
     plans,
     payments: new PaymentService(billing, fetch, 'sandbox'),
     calendar: new CalendarExportService(people, users),
     calendarFeed: options?.calendarFeed ?? new CalendarFeedService(null),
-    gifts: new GiftService(new FakeGiftRepository(), personService),
+    gifts: giftService,
     analytics: options?.analytics ?? new AnalyticsService(null, 'test-secret'),
     groups: groupService,
     groupPools: new GroupPoolService(new FakeGroupPoolRepository(), groupService),
+    ai: aiService,
   };
 
   const telegram = telegramFake(options?.chatMemberStatus);
@@ -309,7 +357,7 @@ async function buildBot(options?: {
   // `ctx.me` is read by the nav handlers, so the bot has to know itself first.
   await bot.init();
 
-  return { bot, telegram, people, reminders, billing, plans, flowStore };
+  return { bot, telegram, people, reminders, billing, plans, flowStore, aiUsage };
 }
 
 /** A person whose birthday is today, so they land in the «🔴 امروز» bucket. */
@@ -1170,9 +1218,7 @@ describe('subscription flow', () => {
     await bot.handleUpdate(callbackUpdate(planBuyCallback('plus', 'monthly')));
     expect(telegram.lastText()).toContain('پرداخت');
 
-    await bot.handleUpdate(
-      callbackUpdate(paymentCreateCallback('plus', 'monthly', 'zarinpal')),
-    );
+    await bot.handleUpdate(callbackUpdate(paymentCreateCallback('plus', 'monthly', 'zarinpal')));
     expect(telegram.lastText()).toContain('Sandbox');
 
     const sandboxButton = telegram
@@ -1259,6 +1305,140 @@ describe('subscription flow', () => {
     expect(buttons.some((button) => button.url === links?.importUrl)).toBe(true);
     expect(buttons.some((button) => button.url === links?.pageUrl)).toBe(true);
     expect(telegram.lastText()).toContain('تقویم');
+  });
+});
+
+describe('the AI assistant', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+    vi.spyOn(featureFlags, 'isEnabled').mockImplementation(
+      (name) => name === 'ai' || name === 'gifts',
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function fakeAiProvider(): AIProvider {
+    return {
+      name: 'fake',
+      complete: vi.fn(async (request: AIProviderRequest) => ({
+        text: request.system.includes('کپی‌رایتر')
+          ? JSON.stringify({
+              story: 'استوری تولد',
+              status: 'امروز تولد ساراست',
+              caption: 'کپشن تولد',
+            })
+          : request.json
+            ? JSON.stringify([
+                {
+                  title: 'ست قهوه',
+                  reason: 'برای علاقه به قهوه',
+                  estimatedPrice: 450_000,
+                },
+              ])
+            : 'تولدت مبارک سارا! ❤️',
+        model: 'fake-model',
+        inputTokens: 5,
+        outputTokens: 6,
+      })),
+    };
+  }
+
+  async function seedPerson(people: FakePersonRepository): Promise<string> {
+    const person = await people.create({
+      userId: 'user1',
+      name: 'سارا',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: 1380,
+      interests: ['قهوه'],
+    });
+    return person.id;
+  }
+
+  it('hides the entry point and refuses the callback when the flag is off', async () => {
+    vi.spyOn(featureFlags, 'isEnabled').mockReturnValue(false);
+    const { bot, telegram, people } = await buildBot({ aiProvider: fakeAiProvider() });
+    const personId = await seedPerson(people);
+
+    await bot.handleUpdate(callbackUpdate(personCallback('view', personId)));
+
+    expect(telegram.lastButtons().some((button) => button.callback_data?.startsWith('ai:'))).toBe(
+      false,
+    );
+
+    await bot.handleUpdate(callbackUpdate(aiActionCallback('gift', personId)));
+    expect(telegram.lastText()).toContain(t('errors.invalidInput', 'fa'));
+  });
+
+  it('explains a stale button when the flag is on but no provider is configured', async () => {
+    const { bot, telegram, people } = await buildBot();
+    const personId = await seedPerson(people);
+
+    await bot.handleUpdate(callbackUpdate(personCallback('view', personId)));
+    expect(telegram.lastButtons().some((button) => button.callback_data?.startsWith('ai:'))).toBe(
+      false,
+    );
+
+    await bot.handleUpdate(callbackUpdate(aiActionCallback('gift', personId)));
+    expect(telegram.lastText()).toContain(t('ai.notConfigured', 'fa'));
+  });
+
+  it('walks through consent, gift suggestions and a birthday message', async () => {
+    const { bot, telegram, people, aiUsage } = await buildBot({
+      aiProvider: fakeAiProvider(),
+    });
+    const personId = await seedPerson(people);
+
+    await bot.handleUpdate(callbackUpdate(personCallback('view', personId)));
+    expect(
+      telegram.lastButtons().some((button) => button.callback_data === aiConsentCallback(personId)),
+    ).toBe(false);
+    expect(
+      telegram.lastButtons().some((button) => button.callback_data?.startsWith('ai:menu:')),
+    ).toBe(true);
+
+    // Consent is not implied by opening the assistant.
+    await bot.handleUpdate(callbackUpdate(aiActionCallback('gift', personId)));
+    expect(telegram.lastText()).toContain('فعال‌کردن دستیار هوشمند');
+
+    await bot.handleUpdate(callbackUpdate(aiConsentAnswerCallback('yes', personId)));
+    expect(telegram.lastText()).toContain('دستیار هوشمند');
+
+    await bot.handleUpdate(callbackUpdate(aiActionCallback('gift', personId)));
+    expect(telegram.lastText()).toContain('ست قهوه');
+    expect(telegram.lastText()).toContain('۴۵۰٬۰۰۰');
+
+    await bot.handleUpdate(callbackUpdate(aiActionCallback('message', personId)));
+    expect(telegram.lastText()).toContain('لحن پیام');
+
+    await bot.handleUpdate(callbackUpdate(aiToneCallback('friendly', personId)));
+    expect(telegram.lastText()).toContain('تولدت مبارک سارا');
+
+    await bot.handleUpdate(callbackUpdate(aiActionCallback('story', personId)));
+    expect(telegram.lastText()).toContain('استوری تولد');
+    expect(telegram.lastText()).toContain('کپشن تولد');
+
+    // Each operation consumed one daily request from the shared counter.
+    expect((await aiUsage.findForDay('user1', '2026-10-10'))?.requests).toBe(3);
+  });
+
+  it('turns AI off from settings and asks for consent again afterwards', async () => {
+    const { bot, telegram, people } = await buildBot({ aiProvider: fakeAiProvider() });
+    const personId = await seedPerson(people);
+
+    await bot.handleUpdate(callbackUpdate(settingsAiCallback('on')));
+    expect(telegram.lastText()).toContain(t('settings.aiOn', 'fa'));
+
+    await bot.handleUpdate(callbackUpdate(settingsAiCallback('off')));
+    expect(telegram.lastText()).toContain(t('settings.aiOff', 'fa'));
+
+    await bot.handleUpdate(callbackUpdate(aiMenuCallback(personId)));
+    expect(telegram.lastText()).toContain('فعال‌کردن دستیار هوشمند');
   });
 });
 

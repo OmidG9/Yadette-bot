@@ -36,7 +36,7 @@ export async function handlePersonCallback(
 
   switch (data.kind) {
     case 'person:view': {
-      await showPerson(ctx, personId);
+      await showPersonScreen(ctx, services, personId);
       return true;
     }
 
@@ -63,7 +63,7 @@ export async function handlePersonCallback(
     }
 
     case 'person:del:no': {
-      await showPerson(ctx, personId);
+      await showPersonScreen(ctx, services, personId);
       return true;
     }
 
@@ -105,13 +105,29 @@ export async function handlePersonCallback(
       return false;
   }
 
-  async function showPerson(context: AppContext, id: string): Promise<void> {
-    const person = await services.persons.getForUser(context.state.user.id, id);
-    const upcoming = await services.birthdays.getOccurrenceForPerson(context.state.user.id, person);
-    await editOrSend(
-      context,
-      personDetailsText(upcoming, context.state.lang),
-      personDetailsKeyboard(person.id, context.state.lang, person.interests.length > 0),
-    );
-  }
+}
+
+/**
+ * Re-renders the person details screen.
+ *
+ * Shared with the AI consent decline path and the assistant's back button so
+ * every exit lands on the real person page instead of a dead-end message.
+ */
+export async function showPersonScreen(
+  ctx: AppContext,
+  services: Services,
+  personId: string,
+): Promise<void> {
+  const person = await services.persons.getForUser(ctx.state.user.id, personId);
+  const upcoming = await services.birthdays.getOccurrenceForPerson(ctx.state.user.id, person);
+  await editOrSend(
+    ctx,
+    personDetailsText(upcoming, ctx.state.lang),
+    personDetailsKeyboard(
+      person.id,
+      ctx.state.lang,
+      person.interests.length > 0,
+      services.ai.available,
+    ),
+  );
 }

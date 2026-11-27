@@ -616,7 +616,12 @@ export async function completeAddPerson(
   await editOrSend(
     ctx,
     `${addPersonSavedText(person.name, enabledReminders, ctx.state.lang)}\n\n${personDetailsText(upcoming, ctx.state.lang)}`,
-    personDetailsKeyboard(person.id, ctx.state.lang, person.interests.length > 0),
+    personDetailsKeyboard(
+      person.id,
+      ctx.state.lang,
+      person.interests.length > 0,
+      services.ai.available,
+    ),
   );
 }
 

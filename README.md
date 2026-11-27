@@ -4,7 +4,7 @@
 
 یک ربات Telegram برای ثبت تولدها (شمسی)، یادآوری ۷/۳/۱ روز قبل و روز تولد، نگهداری علایق و یادداشت هر شخص، و دفتر هدیه (ایده، ویشلیست، تاریخچه و بودجه) — به‌همراه مینی‌اپ داخل تلگرام برای کاربر و ادمین.
 
-- بدون AI (در این نسخه) — فقط منطق قطعی و قابل تست
+- دستیار هوشمند **اختیاری** (فاز ۳): پیشنهاد کادو، پیام تولد و کپشن استوری — خاموش به‌صورت پیش‌فرض، با رضایت صریح کاربر
 - تاریخ‌ها کاملاً جلالی: «۱۸ مهر ۱۳۸۰» یا «۲ آبان» (بدون سال)
 - هر کاربر فقط داده‌های خودش را می‌بیند (مالکیت در سطح query)
 - یادآوری تکراری هرگز ارسال نمی‌شود (claim اتمیک روی دیتابیس)
@@ -30,7 +30,7 @@ compose سه سرویس دارد: `db` (PostgreSQL 16 با healthcheck)، `migra
 
 پورت‌های دیتابیس و سرویس‌های HTTP به‌صورت پیش‌فرض فقط روی `127.0.0.1` باز می‌شوند و لاگ‌ها چرخش دارند. برای استقرار روی Ubuntu + aaPanel، [`docs/DEPLOY.md`](docs/DEPLOY.md) و پوشهٔ [`deploy/`](deploy) را ببین.
 
-هشت feature flag در `.env` قابل تنظیم‌اند و همگی صریحاً به سرویس `bot` پاس داده می‌شوند — compose فقط متغیرهایی را که در بخش `environment` نوشته شده‌اند به کانتینر می‌برد. `docker compose down` و `docker stop` سیگنال `SIGTERM` می‌فرستند و ربات قبل از خروج زمان‌بند را متوقف و اتصال دیتابیس را می‌بندد.
+نُه feature flag در `.env` قابل تنظیم‌اند و همگی صریحاً به سرویس `bot` پاس داده می‌شوند — compose فقط متغیرهایی را که در بخش `environment` نوشته شده‌اند به کانتینر می‌برد. `docker compose down` و `docker stop` سیگنال `SIGTERM` می‌فرستند و ربات قبل از خروج زمان‌بند را متوقف و اتصال دیتابیس را می‌بندد.
 
 ## متغیرهای محیطی
 
@@ -43,6 +43,10 @@ compose سه سرویس دارد: `db` (PostgreSQL 16 با healthcheck)، `migra
 | `DEFAULT_LANGUAGE` | `fa` | زبان کاربر جدید |
 | `REMINDER_CHECK_INTERVAL_MS` | `60000` | فاصله بررسی یادآوری‌ها |
 | `LOG_LEVEL` | `info` | سطح لاگ (pino) |
+| `AI_ENABLED` | `false` | نمایش دستیار هوشمند؛ کلید provider هم لازم است |
+| `AI_PROVIDER` | `openai` | `openai` یا `gemini` |
+| `AI_API_KEY` / `AI_MODEL` | — | کلید و مدل provider؛ خالی‌بودن کلید UI را پنهان می‌کند |
+| `AI_REQUESTS_PER_DAY` / `AI_TOKENS_PER_DAY` | `20` / `50000` | سقف روزانهٔ هر کاربر |
 
 ## معماری
 
@@ -60,8 +64,8 @@ src/
     birthdays/         محاسبه تکرار سالانه (Jalali) — خالص و قابل تست
     reminders/         یادآوری‌ها، due detection، claim/release
     settings/          منطقه زمانی، زبان، فعال/غیرفعال یادآوری
-    gifts|groups|analytics|miniapp/   فعال (P2/P4/P8/P9)
-    wishlist|messages|ai/             placeholder غیرفعال برای فاز بعد
+    gifts|groups|analytics|miniapp|ai/   فعال (P2/P3/P4/P8/P9)
+    wishlist|messages/                   placeholder غیرفعال برای فاز بعد
   jobs/                ارسال یادآوری در Telegram
   shared/              config، logger، errors، i18n، تاریخ و ابزارها
 ```
@@ -72,7 +76,7 @@ src/
 - **منطقه زمانی کاربر ملاک است.** «امروز» برای هر کاربر در `User.timezone` محاسبه می‌شود.
 - **مکالمه‌ها stateless-ish هستند:** وضعیت در جدول `UserFlowState` ذخیره می‌شود، پس ری‌استارت یا چند نمونه (instance) مشکلی ایجاد نمی‌کند.
 - **callback data هرگز مستقیم استفاده نمی‌شود:** اول با Zod اعتبارسنجی و بعد به مالکیت رکورد چک می‌شود.
-- **جای AI از قبل آماده است:** ماژول `modules/ai` خالی ولی ثبت‌شده است.
+- **AI بیرون از Core است:** ماژول `modules/ai` فقط پیشنهاد/متن می‌سازد؛ منطق تولد، یادآوری و مالکیت هیچ وابستگی‌ای به آن ندارد و خاموش‌کردنش هیچ داده‌ای را خراب نمی‌کند.
 
 ## دستورها
 
@@ -169,6 +173,7 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 | [`docs/PAYMENTS-SETUP.md`](docs/PAYMENTS-SETUP.md) | راهنمای اتصال Sandbox، Telegram Stars، زرین‌پال، کارت‌به‌کارت و کریپتو |
 | [`docs/CALENDAR-FEED.md`](docs/CALENDAR-FEED.md) | لینک عمومی تقویم، فید `webcal`، Reverse Proxy و نکات امنیتی |
 | [`docs/ANALYTICS.md`](docs/ANALYTICS.md) | رویدادهای بی‌نام، `/stats` ادمین، فرمول نگهداشت و حریم خصوصی |
+| [`docs/AI.md`](docs/AI.md) | دستیار هوشمند: providerها، consent، حریم خصوصی، سقف هزینه و راه‌اندازی |
 | [`docs/MINIAPP.md`](docs/MINIAPP.md) | مینی‌اپ تلگرام: فعال‌سازی، Reverse Proxy، احراز هویت و پیش‌نمایش |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | استقرار روی Ubuntu + aaPanel، بدون دامنه و بدون دست‌زدن به فایروال پنل |
 | [`docs/load-test-results.md`](docs/load-test-results.md) | آخرین نتیجهٔ تست بار ۱۰٬۰۰۰ کاربر روی PostgreSQL واقعی |
@@ -196,11 +201,32 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 
 آنالیتیکس بی‌نام است (HMAC شناسهٔ کاربر، بدون اسم/یادداشت/متن پیام) و با `ANALYTICS_ENABLED=false` کامل خاموش می‌شود. جزئیات: [`docs/ANALYTICS.md`](docs/ANALYTICS.md).
 
+## دستیار هوشمند (فاز ۳)
+
+دستیار AI اختیاری است و فقط بعد از تأیید صریح حریم خصوصی فعال می‌شود. سه کار انجام می‌دهد:
+
+- 🎁 **پیشنهاد کادو** بر اساس علایق، بودجه، ویش‌لیست و تاریخچهٔ هدیه (پیشنهادهای خارج از بودجه یا تکراری فیلتر می‌شوند)
+- ✍️ **پیام تولد** در پنج لحن
+- 📸 **کپشن استوری** برای اینستاگرام، وضعیت تلگرام و پست
+
+برای روشن‌کردن، در `.env` این‌ها را بگذار:
+
+```env
+AI_ENABLED=true
+AI_PROVIDER=openai        # یا gemini
+AI_API_KEY=...
+AI_MODEL=gpt-4o-mini      # برای Gemini: gemini-2.0-flash
+```
+
+بدون `AI_API_KEY` هیچ دکمه‌ای در UI ساخته نمی‌شود. بعد از تغییر `.env` ربات را ری‌استارت کن. سقف درخواست/توکن روزانه، rate limit دقیقه‌ای، timeout و fallback اختیاری در `docs/AI.md` توضیح داده شده‌اند. هیچ پرامپت یا متنی لاگ نمی‌شود و اطلاعات فقط پس از consent کاربر به provider می‌رود.
+
 ## فاز بعد
 
 فاز ۱ (تجربه کاربری و پایداری) کامل است: Feature Flag، داشبورد تولدهای نزدیک، جستجو، تقویم، Snooze و Health Check.
 
 فاز ۲ (Gift Intelligence) پیاده‌سازی شد: ایده‌های هدیه بر اساس علایق، ویشلیست، تاریخچه هدیه و بودجه؛ بدون AI و با منطق قطعی.
+
+فاز ۳ (AI Layer) هم پیاده‌سازی شد: provider abstraction (OpenAI/Gemini)، پیشنهاد کادو، پیام تولد، کپشن استوری، consent، سقف مصرف و fallback — با پرچم خاموش و بدون اثر روی Core.
 
 فاز ۸ (Analytics) هم پیاده‌سازی شد: رویدادهای بی‌نام با HMAC، گزارش `/stats` برای ادمین، نرخ ارسال یادآوری و نگهداشت D1/D7/D30.
 
@@ -241,4 +267,4 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 
 > نکتهٔ تلگرام: اگر ربات در حالت Privacy Mode باشد، دستورهای تایپ‌شدهٔ ساده را دریافت نمی‌کند. یا Privacy Mode را در BotFather خاموش کن، یا دستور را به‌شکل `/pool@YourBotUsername` بفرست. انتخاب دستور از منوی گروه خودش نام ربات را اضافه می‌کند.
 
-برای مقیاس افقی، `Scheduler` و `BirthdayReminderJob` طوری نوشته شده‌اند که جایگزینی با BullMQ فقط تغییر محل اجرا باشد. `messages` و `ai` هنوز placeholder و پشت Feature Flag خاموش‌اند. وضعیت دقیق در [`docs/ROADMAP-STATUS.md`](docs/ROADMAP-STATUS.md).
+برای مقیاس افقی، `Scheduler` و `BirthdayReminderJob` طوری نوشته شده‌اند که جایگزینی با BullMQ فقط تغییر محل اجرا باشد. ماژول `messages` هنوز placeholder است؛ `ai` پیاده‌سازی شده اما پیش‌فرض خاموش است و به کلید provider و رضایت کاربر نیاز دارد. وضعیت دقیق در [`docs/ROADMAP-STATUS.md`](docs/ROADMAP-STATUS.md).

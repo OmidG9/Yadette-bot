@@ -57,8 +57,9 @@ const flagDefinitions = {
     description: 'Subscription plans, payment methods and phone-calendar export.',
   },
   /**
-   * Phase 2+ seams. Gifts are shipped and on by default; groups and AI are still
-   * off and have no UI, but are declared here so one place decides reachability.
+   * Phase 2+ features. Gifts/groups are shipped and on by default. AI is
+   * implemented but deliberately off: it needs a provider key and an explicit
+   * per-user consent, so a self-hosted install must opt in.
    */
   gifts: { env: 'GIFTS_ENABLED', defaultOn: true, description: 'Gift ideas, history and wishlist.' },
   groups: { env: 'GROUPS_ENABLED', defaultOn: true, description: 'Group birthdays and announcements.' },

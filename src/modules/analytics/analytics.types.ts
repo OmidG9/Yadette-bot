@@ -9,6 +9,7 @@ export const ANALYTICS_EVENTS = [
   'feature_search',
   'feature_calendar',
   'feature_gifts',
+  'feature_ai',
   'person_created',
   'person_deleted',
   'reminder_delivered',

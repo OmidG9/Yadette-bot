@@ -21,7 +21,8 @@ describe('createFeatureFlags', () => {
     ] as const) {
       expect(flags.isEnabled(name), name).toBe(true);
     }
-    // AI still has no UI; enabling it would only expose a dead end.
+    // AI ships off by default because it needs a provider key and explicit
+    // per-user consent; a self-hosted install should opt in deliberately.
     expect(flags.isEnabled('ai')).toBe(false);
   });
 

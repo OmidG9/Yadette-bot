@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseCallbackData } from '../../src/bot/callbacks/data.js';
+import { featureFlags } from '../../src/config/feature-flags.js';
 import {
   cancelKeyboard,
   confirmKeyboard,
@@ -18,10 +19,17 @@ import {
   personEditKeyboard,
 } from '../../src/bot/keyboards/person.js';
 import {
+  aiSettingsKeyboard,
   deleteDataKeyboard,
   settingsKeyboard,
   timezoneKeyboard,
 } from '../../src/bot/keyboards/settings.js';
+import {
+  aiConsentKeyboard,
+  aiMenuKeyboard,
+  aiResultKeyboard,
+  aiToneKeyboard,
+} from '../../src/bot/keyboards/ai.js';
 import { welcomeKeyboard } from '../../src/bot/keyboards/start.js';
 import {
   birthdayDayKeyboard,
@@ -210,6 +218,12 @@ const KEYBOARDS: [string, unknown][] = [
   ['interestsKeyboard', interestsKeyboard(personId, [interest('i1', 'فوتبال')])],
   ['settingsKeyboard', settingsKeyboard(settings)],
   ['settingsKeyboard (admin)', settingsKeyboard(settings, 'fa', undefined, true)],
+  ['aiMenuKeyboard', aiMenuKeyboard(personId)],
+  ['aiConsentKeyboard', aiConsentKeyboard(personId)],
+  ['aiToneKeyboard', aiToneKeyboard(personId)],
+  ['aiResultKeyboard', aiResultKeyboard(personId)],
+  ['aiSettingsKeyboard (off)', aiSettingsKeyboard(false)],
+  ['aiSettingsKeyboard (on)', aiSettingsKeyboard(true)],
   ['timezoneKeyboard', timezoneKeyboard('Asia/Tehran')],
   ['deleteDataKeyboard', deleteDataKeyboard()],
   ['confirmKeyboard', confirmKeyboard('settings:data:yes', 'settings:data:no')],
@@ -263,6 +277,26 @@ describe('button labels', () => {
  * shortcut that `nav:calendar` never gated, so it was reachable only by luck of
  * the default flags. A flag is checked where the UI is built.
  */
+describe('the AI entry point needs both a flag and a configured provider', () => {
+  it('renders only when AI is enabled and a provider exists', () => {
+    expect(payloads(personDetailsKeyboard(personId, 'fa', false, true))).not.toContain(
+      `ai:menu:${personId}`,
+    );
+
+    const spy = vi.spyOn(featureFlags, 'isEnabled').mockImplementation((name) => name === 'ai');
+    try {
+      expect(payloads(personDetailsKeyboard(personId, 'fa', false, true))).toContain(
+        `ai:menu:${personId}`,
+      );
+      expect(payloads(personDetailsKeyboard(personId, 'fa', false, false))).not.toContain(
+        `ai:menu:${personId}`,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('no keyboard renders a button for a disabled feature', () => {
   it('drops the calendar dashboard shortcut when the dashboard flag is off', () => {
     const withDashboard = payloads(calendarKeyboard(januaryMonth, today, 'fa', allFlagsOn()));
@@ -298,7 +332,7 @@ describe('no file builds a callback payload by hand', () => {
   // is excluded, or this test would flag every dispatcher.
   const BUILDER_DIR = join('callbacks', 'data.ts');
   const RAW =
-    /['`](nav:[a-z]+|person:[a-z:]+|flow:[a-z:]+|reminder:[a-z:]+|interest:[a-z:]+|settings:[a-z:]+|snz:[a-z:]+|cal:[a-z:]+)['`]/;
+    /['`](nav:[a-z]+|person:[a-z:]+|flow:[a-z:]+|reminder:[a-z:]+|interest:[a-z:]+|settings:[a-z:]+|snz:[a-z:]+|cal:[a-z:]+|ai:[a-z:]+)['`]/;
 
   it('finds no raw payload literals outside callbacks/data.ts', () => {
     const root = join(process.cwd(), 'src', 'bot');

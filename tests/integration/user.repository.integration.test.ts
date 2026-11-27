@@ -193,7 +193,13 @@ describe('PrismaSettingsRepository (real database)', () => {
 
     const found = await settings.findSettings(user.id);
 
-    expect(found).toEqual({ timezone: 'Asia/Tehran', language: 'fa', reminderEnabled: true });
+    expect(found).toEqual({
+      timezone: 'Asia/Tehran',
+      language: 'fa',
+      reminderEnabled: true,
+      aiConsentAt: null,
+      aiConsentVersion: null,
+    });
   });
 
   it('returns null for an unknown user', async () => {

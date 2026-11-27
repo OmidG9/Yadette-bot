@@ -18,6 +18,7 @@
 | نام عملیات | `db.connected`, `scheduler.task.done` | تشخیص اینکه کدام مرحله شکست خورده |
 | مدت‌زمان | `durationMs` | تشخیص کندی |
 | شمارش | `count`, `attempt` | تشخیص حجم و retry |
+| مصرف AI | `operation`, `provider`, `model`, `inputTokens`, `outputTokens` | کنترل هزینه؛ بدون محتوای پرامپت/پاسخ |
 | خطا | `err.type`, `err.message` | تشخیص نوع خطا |
 
 ## چه چیزی ممنوع است
@@ -38,6 +39,7 @@ const redactPaths = [
   'token', 'botToken', '*.token', '*.botToken',
   'req.headers.authorization',
   'config.DATABASE_URL', 'DATABASE_URL', 'BOT_TOKEN',
+  'AI_API_KEY', 'AI_FALLBACK_API_KEY', '*.apiKey',
 ];
 ```
 

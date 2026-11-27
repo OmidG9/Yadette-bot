@@ -23,6 +23,7 @@ const FEATURE_LABELS = {
   feature_search: 'جستجو',
   feature_calendar: 'تقویم',
   feature_gifts: 'هدیه‌ها',
+  feature_ai: 'دستیار هوشمند',
   person_created: 'شخص جدید',
   person_deleted: 'حذف شخص',
   reminder_delivered: 'یادآوری ارسال‌شده',
@@ -188,6 +189,7 @@ const sampleAdmin = () => ({
     features: [
       { name: 'feature_dashboard', count: 820 },
       { name: 'feature_gifts', count: 412 },
+      { name: 'feature_ai', count: 140 },
       { name: 'feature_calendar', count: 260 },
       { name: 'reminder_delivered', count: 640 },
       { name: 'person_created', count: 188 },

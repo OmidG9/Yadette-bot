@@ -12,6 +12,9 @@ const redactPaths = [
   'config.DATABASE_URL',
   'DATABASE_URL',
   'BOT_TOKEN',
+  'AI_API_KEY',
+  'AI_FALLBACK_API_KEY',
+  '*.apiKey',
 ];
 
 /**

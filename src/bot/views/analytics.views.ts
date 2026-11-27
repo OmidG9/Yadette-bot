@@ -10,6 +10,7 @@ const EVENT_LABELS: Record<AnalyticsEventName, TranslationKey> = {
   feature_search: 'analytics.events.feature_search',
   feature_calendar: 'analytics.events.feature_calendar',
   feature_gifts: 'analytics.events.feature_gifts',
+  feature_ai: 'analytics.events.feature_ai',
   person_created: 'analytics.events.person_created',
   person_deleted: 'analytics.events.person_deleted',
   reminder_delivered: 'analytics.events.reminder_delivered',

@@ -37,6 +37,23 @@ function isWebappBaseUrl(value: string): boolean {
   }
 }
 
+/** Any http(s) URL, used for provider endpoints configured by an operator. */
+function isHttpUrl(value: string): boolean {
+  if (value === '') return true;
+  try {
+    const url = new URL(value);
+    // A query/hash would be swallowed when the adapter appends `/chat/completions`
+    // or `/models/...`, producing a URL that silently drops the configured path.
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      url.search === '' &&
+      url.hash === ''
+    );
+  } catch {
+    return false;
+  }
+}
+
 function isCalendarFeedBaseUrl(value: string): boolean {
   if (value === '') return true;
 
@@ -170,6 +187,42 @@ const envSchema = z.object({
   CRYPTO_NETWORK: z.string().default('TRC20'),
   PAYMENT_EXPIRY_MINUTES: z.coerce.number().int().min(5).max(24 * 60).default(30),
   MANUAL_PAYMENT_EXPIRY_HOURS: z.coerce.number().int().min(1).max(7 * 24).default(24),
+
+  // --- AI (Phase 3, optional and off by default) -----------------------------
+  /**
+   * Provider adapter. `openai` speaks the Chat Completions protocol, so any
+   * compatible gateway works by changing `AI_BASE_URL` and `AI_MODEL`.
+   */
+  AI_PROVIDER: z.enum(['openai', 'gemini']).default('openai'),
+  /** Empty keeps the AI UI hidden even when AI_ENABLED=true. */
+  AI_API_KEY: z.string().default(''),
+  /** Empty picks a small, economical default for the selected provider. */
+  AI_MODEL: z.string().max(120).default(''),
+  AI_BASE_URL: z.string().default('').refine(isHttpUrl, 'AI_BASE_URL must be an http(s) URL'),
+  /**
+   * Optional second provider. It is tried only when the primary fails at the
+   * transport/provider level; an invalid model answer is never retried blindly.
+   */
+  AI_FALLBACK_PROVIDER: z.enum(['', 'openai', 'gemini']).default(''),
+  AI_FALLBACK_API_KEY: z.string().default(''),
+  AI_FALLBACK_MODEL: z.string().max(120).default(''),
+  AI_FALLBACK_BASE_URL: z
+    .string()
+    .default('')
+    .refine(isHttpUrl, 'AI_FALLBACK_BASE_URL must be an http(s) URL'),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(20_000),
+  /** Hard ceiling sent to the provider; also bounds the response we accept. */
+  AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(64).max(4_096).default(500),
+  /** Input context (notes, interests, history) is truncated to this many chars. */
+  AI_MAX_INPUT_CHARS: z.coerce.number().int().min(1_000).max(20_000).default(6_000),
+  AI_REQUESTS_PER_MINUTE: z.coerce.number().int().min(1).max(100).default(5),
+  AI_REQUESTS_PER_DAY: z.coerce.number().int().min(1).max(1_000).default(20),
+  AI_TOKENS_PER_DAY: z.coerce.number().int().min(1_000).max(2_000_000).default(50_000),
+  /**
+   * Bump when the privacy policy changes. Stored consent with an older version
+   * stops authorizing new requests until the user explicitly accepts again.
+   */
+  AI_CONSENT_VERSION: z.coerce.number().int().min(1).default(1),
 });
 
 export type Env = z.infer<typeof envSchema>;

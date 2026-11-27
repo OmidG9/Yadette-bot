@@ -403,6 +403,8 @@ export async function handleBillingCallback(
         await services.settings.get(ctx.state.user.id),
         lang,
         await services.plans.getEntitlements(ctx.state.user.id),
+        false,
+        services.ai.available,
       ),
     );
     return true;

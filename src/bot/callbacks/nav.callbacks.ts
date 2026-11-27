@@ -6,10 +6,12 @@ import { listKeyboard } from '../keyboards/person.js';
 import { welcomeKeyboard } from '../keyboards/start.js';
 import {
   adminStatsKeyboard,
+  aiSettingsKeyboard,
   deleteDataKeyboard,
   settingsKeyboard,
   timezoneKeyboard,
 } from '../keyboards/settings.js';
+import { aiConsentText } from '../views/ai.views.js';
 import {
   dataErasedText,
   deleteDataConfirmText,
@@ -287,8 +289,14 @@ async function showSettings(
   ]);
   await editOrSend(
     ctx,
-    settingsText(settings, ctx.state.lang, notice, plan),
-    settingsKeyboard(settings, ctx.state.lang, plan, isAdminTelegramId(ctx.from?.id)),
+    settingsText(settings, ctx.state.lang, notice, plan, services.ai?.available === true),
+    settingsKeyboard(
+      settings,
+      ctx.state.lang,
+      plan,
+      isAdminTelegramId(ctx.from?.id),
+      services.ai?.available === true,
+    ),
   );
 }
 
@@ -359,6 +367,40 @@ export async function handleSettingsCallback(
 
     case 'settings:family': {
       await showFamily(ctx, services);
+      return true;
+    }
+
+    // Phase 3 — the privacy switch. Turning it on is an explicit consent
+    // action, so the explanation is shown before the decision, never after.
+    case 'settings:ai': {
+      if (!featureFlags.isEnabled('ai') || !services.ai.available) return false;
+      await ackCallback(ctx);
+      const current = await services.settings.get(userId);
+      await editOrSend(
+        ctx,
+        aiConsentText(lang),
+        aiSettingsKeyboard(
+          current.aiConsentAt != null &&
+            current.aiConsentVersion === env.AI_CONSENT_VERSION,
+          lang,
+        ),
+      );
+      return true;
+    }
+
+    case 'settings:ai:on': {
+      if (!featureFlags.isEnabled('ai') || !services.ai.available) return false;
+      await services.settings.grantAiConsent(userId);
+      ctx.state.user = await services.users.getById(userId);
+      await showSettings(ctx, services, t('settings.aiSaved', lang));
+      return true;
+    }
+
+    case 'settings:ai:off': {
+      if (!featureFlags.isEnabled('ai') || !services.ai.available) return false;
+      await services.settings.revokeAiConsent(userId);
+      ctx.state.user = await services.users.getById(userId);
+      await showSettings(ctx, services, t('settings.aiSaved', lang));
       return true;
     }
 

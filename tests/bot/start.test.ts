@@ -16,6 +16,8 @@ function user(overrides: Partial<UserRecord> = {}): UserRecord {
     timezone: 'Asia/Tehran',
     language: 'fa',
     reminderEnabled: true,
+    aiConsentAt: null,
+    aiConsentVersion: null,
     lastSeenAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),

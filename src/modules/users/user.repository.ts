@@ -23,6 +23,8 @@ function toRecord(row: UserRow): UserRecord {
     timezone: row.timezone,
     language: toLanguage(row.language),
     reminderEnabled: row.reminderEnabled,
+    aiConsentAt: row.aiConsentAt,
+    aiConsentVersion: row.aiConsentVersion,
     lastSeenAt: row.lastSeenAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

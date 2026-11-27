@@ -23,6 +23,9 @@ import { PrismaAnalyticsRepository } from './modules/analytics/analytics.reposit
 import { AnalyticsService } from './modules/analytics/analytics.service.js';
 import { PrismaGroupRepository } from './modules/groups/group.repository.js';
 import { GroupService } from './modules/groups/group.service.js';
+import { AIService } from './modules/ai/ai.service.js';
+import { PrismaAIUsageRepository } from './modules/ai/ai.repository.js';
+import { createAIProvider } from './modules/ai/ai.providers.js';
 import { PrismaGroupPoolRepository } from './modules/groups/group-pool.repository.js';
 import { GroupPoolService } from './modules/groups/group-pool.service.js';
 
@@ -41,6 +44,7 @@ export interface Services {
   analytics: AnalyticsService;
   groups: GroupService;
   groupPools: GroupPoolService;
+  ai: AIService;
 }
 
 export interface Container {
@@ -87,13 +91,66 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
         ? planService.canAddPerson(userId, currentCount)
         : Promise.resolve(true),
   });
+  const settingsService = new SettingsService(settingsRepository);
+  const birthdayService = new BirthdayService(personRepository, userRepository);
+  const giftService = new GiftService(giftRepository, personService);
+
+  // Phase 3: the flag and a key are both required at composition time, so the
+  // AI UI stays hidden instead of exposing buttons that can only fail. The
+  // handlers re-check both, but this makes "configured" explicit and guarantees
+  // an off flag cannot reach a provider even through a forgotten handler.
+  const aiProvider = featureFlags.isEnabled('ai')
+    ? createAIProvider({
+        primary: {
+          provider: env.AI_PROVIDER,
+          apiKey: env.AI_API_KEY,
+          model: env.AI_MODEL,
+          baseUrl: env.AI_BASE_URL,
+        },
+        ...(env.AI_FALLBACK_PROVIDER
+          ? {
+              fallback: {
+                provider: env.AI_FALLBACK_PROVIDER,
+                apiKey: env.AI_FALLBACK_API_KEY,
+                model: env.AI_FALLBACK_MODEL,
+                baseUrl: env.AI_FALLBACK_BASE_URL,
+              },
+            }
+          : {}),
+      })
+    : null;
+  const aiService = new AIService({
+    provider: aiProvider,
+    usage: new PrismaAIUsageRepository(prisma),
+    consent: {
+      get: async (userId) => {
+        const current = await settingsService.get(userId);
+        return {
+          aiConsentAt: current.aiConsentAt ?? null,
+          aiConsentVersion: current.aiConsentVersion ?? null,
+        };
+      },
+    },
+    gifts: giftService,
+    people: personService,
+    birthdays: birthdayService,
+    config: {
+      requestsPerMinute: env.AI_REQUESTS_PER_MINUTE,
+      requestsPerDay: env.AI_REQUESTS_PER_DAY,
+      tokensPerDay: env.AI_TOKENS_PER_DAY,
+      maxInputChars: env.AI_MAX_INPUT_CHARS,
+      maxOutputTokens: env.AI_MAX_OUTPUT_TOKENS,
+      timeoutMs: env.AI_TIMEOUT_MS,
+      consentVersion: env.AI_CONSENT_VERSION,
+    },
+  });
 
   const services: Services = {
     users: new UserService(userRepository, env.DEFAULT_TIMEZONE),
     persons: personService,
-    birthdays: new BirthdayService(personRepository, userRepository),
+    birthdays: birthdayService,
     reminders: new ReminderService(reminderRepository, userRepository),
-    settings: new SettingsService(settingsRepository),
+    settings: settingsService,
     // `SELECT 1` is the cheapest statement that still proves the pool can hand
     // out a connection; `$queryRaw` would need a tagged template.
     health: new HealthService({ ping: () => prisma.$queryRaw`SELECT 1` }, scheduler),
@@ -101,10 +158,11 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
     payments: new PaymentService(billingRepository),
     calendar: new CalendarExportService(personRepository, userRepository),
     calendarFeed,
-    gifts: new GiftService(giftRepository, personService),
+    gifts: giftService,
     analytics,
     groups: groupService,
     groupPools: new GroupPoolService(groupPoolRepository, groupService),
+    ai: aiService,
   };
 
   return { services, flowStore };

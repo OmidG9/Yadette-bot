@@ -1,7 +1,7 @@
 import { InlineKeyboard } from 'grammy';
 import { t, type Language } from '../../shared/i18n/index.js';
 import { featureFlags } from '../../config/feature-flags.js';
-import { navCallback, personCallback } from '../callbacks/data.js';
+import { aiMenuCallback, navCallback, personCallback } from '../callbacks/data.js';
 import type { UpcomingBirthday } from '../../modules/birthdays/birthday.types.js';
 
 /** Buttons of the person details screen (§16). */
@@ -9,6 +9,7 @@ export function personDetailsKeyboard(
   personId: string,
   lang: Language = 'fa',
   hasInterests: boolean,
+  aiAvailable = false,
 ): InlineKeyboard {
   const keyboard = new InlineKeyboard()
     .text(t('buttons.editName', lang), personCallback('edit', personId))
@@ -24,9 +25,19 @@ export function personDetailsKeyboard(
 
   // §4 — the flag is checked where the button is drawn, so a disabled gift
   // phase leaves no dead entry point behind.
+  let hasOptionalRow = false;
   if (featureFlags.isEnabled('gifts')) {
     keyboard.text(t('buttons.gifts', lang), personCallback('gifts', personId));
+    hasOptionalRow = true;
   }
+
+  // Phase 3 — only when a provider is actually configured. A feature flag alone
+  // is not enough: an assistant with no key would be a button that always fails.
+  if (featureFlags.isEnabled('ai') && aiAvailable) {
+    keyboard.text(t('buttons.ai', lang), aiMenuCallback(personId));
+    hasOptionalRow = true;
+  }
+  if (hasOptionalRow) keyboard.row();
 
   keyboard
     .text(t('buttons.editReminders', lang), personCallback('reminders', personId))

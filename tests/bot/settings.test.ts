@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InlineKeyboard } from 'grammy';
 import { settingsText, timezoneListText, deleteDataConfirmText, dataErasedText } from '../../src/bot/views/settings.views.js';
 import { settingsKeyboard, timezoneKeyboard, deleteDataKeyboard } from '../../src/bot/keyboards/settings.js';
 import { deleteDataCallback, parseCallbackData } from '../../src/bot/callbacks/data.js';
+import { featureFlags } from '../../src/config/feature-flags.js';
+import { env } from '../../src/config/env.js';
 import { AVAILABLE_TIMEZONES } from '../../src/shared/utils/date.js';
 import type { UserSettings } from '../../src/modules/settings/settings.repository.js';
 
@@ -74,6 +76,39 @@ describe('settings screen', () => {
 
   it('points at the data deletion section', () => {
     expect(settingsText(settings(), 'fa')).toContain('دکمه‌ی پایین رو بزن');
+  });
+});
+
+describe('AI consent shown on settings', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows off when the stored consent belongs to an older policy version', () => {
+    vi.spyOn(featureFlags, 'isEnabled').mockImplementation((name) => name === 'ai');
+    const stale = settings({
+      aiConsentAt: new Date('2026-01-01T00:00:00.000Z'),
+      aiConsentVersion: env.AI_CONSENT_VERSION - 1,
+    });
+
+    expect(settingsText(stale, 'fa', undefined, undefined, true)).toContain(
+      '🤖 دستیار هوشمند: خاموش',
+    );
+    expect(labels(settingsKeyboard(stale, 'fa', undefined, false, true))).toContain(
+      '🤖 هوش مصنوعی: خاموش',
+    );
+  });
+
+  it('shows on for the current policy version', () => {
+    vi.spyOn(featureFlags, 'isEnabled').mockImplementation((name) => name === 'ai');
+    const current = settings({
+      aiConsentAt: new Date('2026-01-01T00:00:00.000Z'),
+      aiConsentVersion: env.AI_CONSENT_VERSION,
+    });
+
+    expect(settingsText(current, 'fa', undefined, undefined, true)).toContain(
+      '🤖 دستیار هوشمند: روشن',
+    );
   });
 });
 

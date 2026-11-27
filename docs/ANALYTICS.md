@@ -16,7 +16,7 @@
 رویدادها:
 
 ```text
-feature_dashboard · feature_search · feature_calendar · feature_gifts
+feature_dashboard · feature_search · feature_calendar · feature_gifts · feature_ai
 person_created · person_deleted
 reminder_delivered · reminder_snoozed
 gift_wishlist_added · gift_recorded · gift_budget_set

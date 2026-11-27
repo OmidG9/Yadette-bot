@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   addInterestCallback,
+  aiActionCallback,
+  aiConsentAnswerCallback,
+  aiConsentCallback,
+  aiMenuCallback,
+  aiToneCallback,
   calendarExportCallback,
   deleteDataCallback,
   familyInviteCallback,
@@ -21,6 +26,7 @@ import {
   planViewCallback,
   reminderPendingCallback,
   reminderToggleCallback,
+  settingsAiCallback,
   settingsCallback,
   timezoneCallback,
 } from '../../src/bot/callbacks/data.js';
@@ -162,6 +168,68 @@ describe('callback data rejection', () => {
     expect(parseCallbackData('reminder:toggle:abc:notanumber')).toBeNull();
     expect(parseCallbackData('settings:tz:set:RTE%20ATTACK')).toBeNull();
     expect(parseCallbackData('person:view:id; DROP TABLE Person')).toBeNull();
+  });
+});
+
+describe('AI callback data', () => {
+  it('parses the assistant menu and the three operations', () => {
+    expect(parseCallbackData(aiMenuCallback(personId))).toEqual({
+      kind: 'ai:menu',
+      personId,
+    });
+
+    for (const action of ['gift', 'message', 'story'] as const) {
+      expect(parseCallbackData(aiActionCallback(action, personId))).toEqual({
+        kind: `ai:${action}`,
+        personId,
+      });
+    }
+  });
+
+  it('parses all five tones and keeps the tone in the payload', () => {
+    for (const tone of ['emotional', 'funny', 'friendly', 'formal', 'short'] as const) {
+      expect(parseCallbackData(aiToneCallback(tone, personId))).toEqual({
+        kind: 'ai:tone',
+        tone,
+        personId,
+      });
+    }
+  });
+
+  it('parses consent prompts and both decisions', () => {
+    expect(parseCallbackData(aiConsentCallback(personId))).toEqual({
+      kind: 'ai:consent',
+      personId,
+    });
+    expect(parseCallbackData(aiConsentAnswerCallback('yes', personId))).toEqual({
+      kind: 'ai:consent:yes',
+      personId,
+    });
+    expect(parseCallbackData(aiConsentAnswerCallback('no', personId))).toEqual({
+      kind: 'ai:consent:no',
+      personId,
+    });
+  });
+
+  it('parses the settings privacy switch', () => {
+    expect(parseCallbackData(settingsAiCallback())).toEqual({ kind: 'settings:ai' });
+    expect(parseCallbackData(settingsAiCallback('on'))).toEqual({ kind: 'settings:ai:on' });
+    expect(parseCallbackData(settingsAiCallback('off'))).toEqual({ kind: 'settings:ai:off' });
+  });
+
+  it('rejects an unknown action or tone and stays inside 64 bytes', () => {
+    expect(parseCallbackData(`ai:unknown:${personId}`)).toBeNull();
+    expect(parseCallbackData(`ai:tone:angry:${personId}`)).toBeNull();
+
+    for (const payload of [
+      aiMenuCallback(personId),
+      aiActionCallback('message', personId),
+      aiToneCallback('emotional', personId),
+      aiConsentAnswerCallback('yes', personId),
+      settingsAiCallback('off'),
+    ]) {
+      expect(payload.length, payload).toBeLessThanOrEqual(64);
+    }
   });
 });
 

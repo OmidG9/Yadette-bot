@@ -33,6 +33,7 @@ import { handleFlowCallback, handleInterestDelete } from './callbacks/flow.callb
 import { handleReminderToggle } from './callbacks/reminder.callbacks.js';
 import { handleSnoozeCallback } from './callbacks/snooze.callbacks.js';
 import { handleGiftCallback } from './callbacks/gift.callbacks.js';
+import { handleAICallback } from './callbacks/ai.callbacks.js';
 import {
   handleBillingCallback,
   isAdminTelegramId,
@@ -241,7 +242,11 @@ function registerMenuButtons(bot: Bot<AppContext>, services: Services, flowStore
 
     if (pressed === t('menu.settings', lang)) {
       const settings = await services.settings.get(ctx.state.user.id);
-      await sendText(ctx, settingsText(settings, lang), settingsKeyboard(settings, lang));
+      await sendText(
+        ctx,
+        settingsText(settings, lang, undefined, undefined, services.ai.available),
+        settingsKeyboard(settings, lang, undefined, false, services.ai.available),
+      );
       return;
     }
 
@@ -320,6 +325,10 @@ async function dispatchCallback(
     return handleGiftCallback(ctx, data, { services, store: flowStore });
   }
 
+  if (data.kind.startsWith('ai:')) {
+    return handleAICallback(ctx, data, { services, flowStore });
+  }
+
   if (
     data.kind.startsWith('plan:') ||
     data.kind.startsWith('pay:') ||
@@ -376,9 +385,7 @@ async function dispatchCallback(
  */
 function registerPaymentHandlers(bot: Bot<AppContext>, services: Services): void {
   bot.on('pre_checkout_query', async (ctx) => {
-    const payment = await services.payments.findPayment(
-      ctx.preCheckoutQuery.invoice_payload,
-    );
+    const payment = await services.payments.findPayment(ctx.preCheckoutQuery.invoice_payload);
     if (!payment || payment.status !== 'pending' || payment.method !== 'stars') {
       await ctx.answerPreCheckoutQuery(false, {
         error_message: t('payment.notPending', ctx.state.lang),

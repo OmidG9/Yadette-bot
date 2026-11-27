@@ -5,6 +5,9 @@ export interface UserSettings {
   timezone: string;
   language: Language;
   reminderEnabled: boolean;
+  /** Phase 3 — AI consent; absent on rows that never opted in. */
+  aiConsentAt?: Date | null;
+  aiConsentVersion?: number | null;
 }
 
 export interface SettingsRepository {
@@ -23,13 +26,21 @@ export class PrismaSettingsRepository implements SettingsRepository {
   async findSettings(userId: string): Promise<UserSettings | null> {
     const row = await this.db.user.findUnique({
       where: { id: userId },
-      select: { timezone: true, language: true, reminderEnabled: true },
+      select: {
+        timezone: true,
+        language: true,
+        reminderEnabled: true,
+        aiConsentAt: true,
+        aiConsentVersion: true,
+      },
     });
     if (!row) return null;
     return {
       timezone: row.timezone,
       language: toLanguage(row.language),
       reminderEnabled: row.reminderEnabled,
+      aiConsentAt: row.aiConsentAt,
+      aiConsentVersion: row.aiConsentVersion,
     };
   }
 
@@ -40,14 +51,26 @@ export class PrismaSettingsRepository implements SettingsRepository {
         ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
         ...(input.language !== undefined ? { language: input.language } : {}),
         ...(input.reminderEnabled !== undefined ? { reminderEnabled: input.reminderEnabled } : {}),
+        ...(input.aiConsentAt !== undefined ? { aiConsentAt: input.aiConsentAt } : {}),
+        ...(input.aiConsentVersion !== undefined
+          ? { aiConsentVersion: input.aiConsentVersion }
+          : {}),
       },
-      select: { timezone: true, language: true, reminderEnabled: true },
+      select: {
+        timezone: true,
+        language: true,
+        reminderEnabled: true,
+        aiConsentAt: true,
+        aiConsentVersion: true,
+      },
     });
 
     return {
       timezone: row.timezone,
       language: toLanguage(row.language),
       reminderEnabled: row.reminderEnabled,
+      aiConsentAt: row.aiConsentAt,
+      aiConsentVersion: row.aiConsentVersion,
     };
   }
 }

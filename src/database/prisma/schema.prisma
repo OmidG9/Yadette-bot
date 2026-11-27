@@ -21,6 +21,10 @@ model User {
   language        String
   reminderEnabled Boolean  @default(true)
   lastSeenAt      DateTime?
+  /// Phase 3 — explicit opt-in before any personal data may reach an AI provider.
+  /// `aiConsentVersion` lets a privacy-policy change invalidate old consent.
+  aiConsentAt      DateTime?
+  aiConsentVersion Int?
   /// Short code embedded in the family invite deep link. Rotatable.
   familyInviteCode String? @unique
   createdAt       DateTime @default(now())
@@ -35,6 +39,7 @@ model User {
   familyOwned      FamilyMembership[] @relation("FamilyOwner")
   familyMembership FamilyMembership? @relation("FamilyMember")
   payments         Payment[]
+  aiUsage          AiUsage[]
 
   @@index([createdAt])
   /// Drives the per-timezone due query in the scheduler.
@@ -388,6 +393,27 @@ model GroupAnnouncementLog {
 
   @@unique([birthdayId, jalaliYear])
   @@index([groupId, jalaliYear])
+}
+
+/// Phase 3 — per-user, per-UTC-day AI budget.
+///
+/// Only counters are stored: no prompt, no completion and no person reference.
+/// The unique key makes the daily request check atomic under concurrent taps.
+model AiUsage {
+  id           String   @id @default(cuid())
+  userId       String
+  /// UTC day `YYYY-MM-DD`; daily quotas reset at midnight UTC.
+  day          String
+  requests     Int      @default(0)
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
+  @@index([day])
 }
 
 /// Phase 8 — one anonymized product event.

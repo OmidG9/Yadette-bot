@@ -1,8 +1,11 @@
 import { InlineKeyboard } from 'grammy';
 import { t, plainText, languageDisplayName, type Language } from '../../shared/i18n/index.js';
+import { featureFlags } from '../../config/feature-flags.js';
+import { env } from '../../config/env.js';
 import {
   deleteDataCallback,
   navCallback,
+  settingsAiCallback,
   settingsCallback,
   timezoneCallback,
 } from '../callbacks/data.js';
@@ -16,6 +19,7 @@ export function settingsKeyboard(
   lang: Language = 'fa',
   plan?: PlanEntitlements,
   isAdmin = false,
+  aiAvailable = false,
 ): InlineKeyboard {
   const reminderLabel = settings.reminderEnabled
     ? t('settings.remindersOn', lang)
@@ -44,6 +48,20 @@ export function settingsKeyboard(
     if (plan.family) {
       keyboard.text(t('settings.familyButton', lang), settingsCallback('family')).row();
     }
+  }
+
+  // Phase 3 — AI is opt-in. There is no button when the operator has not
+  // configured a provider, so a flag flip alone cannot leave a dead entry.
+  if (featureFlags.isEnabled('ai') && aiAvailable) {
+    const consented =
+      settings.aiConsentAt != null &&
+      settings.aiConsentVersion === env.AI_CONSENT_VERSION;
+    keyboard
+      .text(
+        t(consented ? 'settings.aiButtonOn' : 'settings.aiButtonOff', lang),
+        settingsAiCallback(),
+      )
+      .row();
   }
 
   // Admin-only entry point, visible where the operator already manages the bot.
@@ -86,4 +104,23 @@ export function deleteDataKeyboard(lang: Language = 'fa'): InlineKeyboard {
   return new InlineKeyboard()
     .text(t('settings.dataConfirmYes', lang), deleteDataCallback('yes'))
     .text(t('settings.dataConfirmNo', lang), deleteDataCallback('no'));
+}
+
+/**
+ * The AI privacy switch. Turning it on is the consent action; turning it off is
+ * immediate and needs no confirmation because it only removes access.
+ */
+export function aiSettingsKeyboard(
+  consented: boolean,
+  lang: Language = 'fa',
+): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+
+  if (consented) {
+    keyboard.text(t('settings.aiButtonOff', lang), settingsAiCallback('off'));
+  } else {
+    keyboard.text(t('ai.consentAccept', lang), settingsAiCallback('on'));
+  }
+
+  return keyboard.row().text(t('buttons.back', lang), navCallback('settings'));
 }

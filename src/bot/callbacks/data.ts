@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AI_TONES } from '../../modules/ai/ai.types.js';
 
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const daysSchema = z.coerce.number().int().min(0).max(365);
@@ -33,6 +34,8 @@ const RawCallbackSchema = z
     method: z.enum(['sandbox', 'zarinpal', 'stars', 'card', 'crypto']).optional(),
     paymentId: idSchema.optional(),
     memberId: idSchema.optional(),
+    /** Phase 3 — only the five product tones ever travel over the wire. */
+    tone: z.enum(AI_TONES).optional(),
   })
   .strict();
 
@@ -72,6 +75,18 @@ const PERSON_ACTIONS = [
 const GIFT_ACTIONS = ['wishlist', 'add', 'budget', 'remove'] as const;
 type GiftAction = (typeof GIFT_ACTIONS)[number];
 
+/** Phase 3 — the AI assistant screen and its consent gate. */
+const AI_ACTIONS = [
+  'menu',
+  'gift',
+  'message',
+  'story',
+  'tone',
+  'consent',
+  'consent:yes',
+  'consent:no',
+] as const;
+
 /**
  * The field part of `person:edit:<field>:<personId>`.
  *
@@ -92,6 +107,9 @@ const SETTINGS_ACTIONS = [
   'subscription',
   'calendar',
   'family',
+  'ai',
+  'ai:on',
+  'ai:off',
   'data:ask',
   'data:yes',
   'data:no',
@@ -176,7 +194,19 @@ function toCandidate(raw: string): Record<string, unknown> {
       if (a === 'tz') return { kind: 'settings:tz:set', timezone: c };
       // settings:data:<ask|yes|no> — a two-step destructive confirmation.
       if (a === 'data') return { kind: `settings:data:${b ?? 'ask'}` };
+      // settings:ai (consent screen) · settings:ai:<on|off> (decision).
+      if (a === 'ai') return { kind: b ? `settings:ai:${b}` : 'settings:ai' };
       return { kind: `settings:${a ?? ''}` };
+    case 'ai':
+      // ai:menu|gift|message|story:<personId> · ai:tone:<tone>:<personId>
+      // · ai:consent:<personId> · ai:consent:<yes|no>:<personId>
+      if (a === 'tone') return { kind: 'ai:tone', tone: b, personId: c };
+      if (a === 'consent') {
+        return b === 'yes' || b === 'no'
+          ? { kind: `ai:consent:${b}`, personId: c }
+          : { kind: 'ai:consent', personId: b };
+      }
+      return { kind: `ai:${a ?? ''}`, personId: b };
     case 'cal':
       // cal:<jalaliYear>:<jalaliMonth> — absolute, so paging back and forth works.
       return { kind: 'cal:month', year: a, month: b };
@@ -268,7 +298,11 @@ export function parseCallbackData(raw: string | undefined): CallbackData | null 
     (data.kind === 'family:invite') ||
     (data.kind === 'family:leave') ||
     (data.kind === 'family:remove' && data.memberId !== undefined) ||
-    (data.kind === 'calendar:export');
+    (data.kind === 'calendar:export') ||
+    (data.kind.startsWith('ai:') &&
+      isOneOf(data.kind.slice(3), AI_ACTIONS) &&
+      data.personId !== undefined &&
+      (data.kind !== 'ai:tone' || data.tone !== undefined));
 
   return isKnown ? data : null;
 }
@@ -367,6 +401,34 @@ export const flowNextCallback = (): string => 'flow:person:next';
  */
 export const flowKeepCallback = (): string => 'flow:person:keep';
 
+// --- Phase 3 — AI assistant ------------------------------------------------
+
+/** `ai:menu:<personId>` — the assistant chooser for one person. */
+export const aiMenuCallback = (personId: string): string => `ai:menu:${personId}`;
+
+/** `ai:gift:<personId>` · `ai:message:<personId>` · `ai:story:<personId>`. */
+export const aiActionCallback = (
+  action: 'gift' | 'message' | 'story',
+  personId: string,
+): string => `ai:${action}:${personId}`;
+
+/** `ai:tone:<tone>:<personId>` — generate a birthday message in this tone. */
+export const aiToneCallback = (tone: (typeof AI_TONES)[number], personId: string): string =>
+  `ai:tone:${tone}:${personId}`;
+
+/** `ai:consent:<personId>` — show the privacy explanation before opting in. */
+export const aiConsentCallback = (personId: string): string => `ai:consent:${personId}`;
+
+/** `ai:consent:<yes|no>:<personId>` — the explicit consent decision. */
+export const aiConsentAnswerCallback = (
+  answer: 'yes' | 'no',
+  personId: string,
+): string => `ai:consent:${answer}:${personId}`;
+
+/** `settings:ai` · `settings:ai:<on|off>` — the global AI privacy switch. */
+export const settingsAiCallback = (action?: 'on' | 'off'): string =>
+  action ? `settings:ai:${action}` : 'settings:ai';
+
 /** `settings:<section>` — the settings screen sections. */
 export const settingsCallback = (
   section: 'reminders' | 'timezone' | 'language' | 'subscription' | 'calendar' | 'family',
@@ -410,3 +472,4 @@ export const calendarExportCallback = (): string => 'calendar:export';
 /** Kept as runtime lists so tests can assert the builders stay in sync. */
 export const PLAN_PERIOD_VALUES = PLAN_PERIODS;
 export const PAYMENT_METHOD_VALUES = PAYMENT_METHODS;
+export const AI_TONE_VALUES = AI_TONES;

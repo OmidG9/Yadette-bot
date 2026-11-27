@@ -36,6 +36,41 @@ export class SettingsService {
     return this.setRemindersEnabled(userId, !current.reminderEnabled);
   }
 
+  /**
+   * Phase 3 — explicit AI opt-in.
+   *
+   * Storing the policy version means a later privacy-policy change can revoke
+   * authorization without guessing whether the old text is still accepted.
+   */
+  async grantAiConsent(userId: string, now: Date = new Date()): Promise<UserSettings> {
+    return this.settings.updateSettings(userId, {
+      aiConsentAt: now,
+      aiConsentVersion: env.AI_CONSENT_VERSION,
+    });
+  }
+
+  async revokeAiConsent(userId: string): Promise<UserSettings> {
+    return this.settings.updateSettings(userId, {
+      aiConsentAt: null,
+      aiConsentVersion: null,
+    });
+  }
+
+  /** True only for a consent that matches the currently deployed policy version. */
+  async hasAiConsent(userId: string): Promise<boolean> {
+    try {
+      const current = await this.get(userId);
+      return (
+        current.aiConsentAt != null && current.aiConsentVersion === env.AI_CONSENT_VERSION
+      );
+    } catch (error) {
+      // A stale button for a user row that no longer exists is "no consent",
+      // not an unhandled crash. Real database failures still propagate.
+      if (error instanceof NotFoundError) return false;
+      throw error;
+    }
+  }
+
   defaultTimezone(): string {
     return env.DEFAULT_TIMEZONE;
   }

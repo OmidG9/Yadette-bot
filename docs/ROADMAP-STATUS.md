@@ -3,7 +3,7 @@
 > **مرجع سند:** `Prompts/Yadette — Product Roadmap & Development Phases.md`
 > **تاریخ گزارش:** 2026-11-27
 > **نسخه پروژه:** `0.2.0`
-> **وضعیت کد:** typecheck ✅ · lint ✅ · unit test ✅ (510/510) · build ✅ · CI ✅ · integration test (روی دیتابیس تست محلی اجرا نشد)
+> **وضعیت کد:** typecheck ✅ · lint ✅ · unit test ✅ (524/524) · build ✅ · CI ✅ · integration test (روی دیتابیس تست محلی اجرا نشد)
 > **روش ممیزی:** بررسی کامل repository و تطبیق خط‌به‌خط با بندهای Roadmap
 
 > 🆕 **آدیت ۲۰۲۶-۱۱-۲۵ (تست بار و باگ‌یابی):** کل مسیر کاربر با ۱۰٬۰۰۰ کاربر همزمان و ۷۰٬۰۰۰ آپدیت روی PostgreSQL واقعی تست شد (۰ خطا، ۰ نشت داده) و ۱۰٬۰۰۰ یادآوری با دو worker همزمان دقیقاً یک‌بار ارسال شد. ۱۸ باگ/ریسک — از جمله اسکن O(users) در scheduler، ارسال برای شخص حذف‌شده، و بی‌اعتبار نشدن لاگ بعد از ویرایش تولد — رفع شد. جزئیات: [`BUGFIX-REPORT.md`](BUGFIX-REPORT.md) · نتیجهٔ بار: [`load-test-results.md`](load-test-results.md).
@@ -17,7 +17,7 @@
 ## ۱. خلاصه اجرایی
 
 ```text
-پیشرفت کل Roadmap (P0 → P11)   ████████████████████████████████████████████████████████░░  55%
+پیشرفت کل Roadmap (P0 → P11)   █████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░  66%
 ```
 
 | فاز | نام | وضعیت | درصد |
@@ -26,7 +26,7 @@
 | P1 | UX + Reliability | ✅ کامل | **100%** |
 | P2 | Gift System | ✅ کامل | **100%** |
 | P3 | AI Layer | ⬜ شروع نشده | 0% |
-| P4 | Group Birthday | ⬜ شروع نشده | 0% |
+| P4 | Group Birthday | ✅ کامل | **100%** |
 | P5 | Group Gift Pool | ⬜ شروع نشده | 0% |
 | P6 | Birthday Planner | ⬜ شروع نشده | 0% |
 | P7 | Smart Personalization | ⬜ شروع نشده | 0% |
@@ -41,7 +41,7 @@
 
 **✅ چیزی نمانده — MVP بسته شد.** هر ۲۷ بند قابلیتی Phase 0 (MVP) در Roadmap پیاده‌سازی و تست شده است، و هر پنج کار پایانی انتشار هم انجام شده‌اند.
 
-> **چقدر تا کل Roadmap؟** ۳۴٪ — یعنی ۶۶٪ باقی است، اما طبق قانون خود Roadmap (§22) این فازها **نباید** الان ساخته شوند؛ تا زمانی که کاربر واقعی و رفتار محصول دیده نشود.
+> **چقدر تا کل Roadmap؟** ۶۶٪ — یعنی ۳۴٪ باقی است، اما طبق قانون خود Roadmap (§22) این فازها **نباید** الان ساخته شوند؛ تا زمانی که کاربر واقعی و رفتار محصول دیده نشود.
 
 ---
 
@@ -93,10 +93,11 @@ src/
 │   ├── callbacks/       data.ts (Zod parser) + 4 dispatcher
 │   ├── keyboards/       5 keyboard factory
 │   └── views/           4 view renderer
-├── modules/             دامنه‌ها (۱۰ فولدر)
+├── modules/             دامنه‌ها (۱۱ فولدر)
 │   ├── users/ · people/ · birthdays/ · reminders/ · settings/   ← فعال
-│   └── ai/ · gifts/ · groups/ · messages/ · wishlist/           ← استاب غیرفعال
-├── jobs/                birthday-reminder.job.ts
+│   ├── gifts/ · groups/ · analytics/ · miniapp/                 ← فعال (P2/P4/P8/P9)
+│   └── ai/ · messages/ · wishlist/                              ← استاب غیرفعال
+├── jobs/                birthday-reminder.job.ts · group-birthday.job.ts
 ├── shared/              config/errors/i18n/logger/utils
 ├── config/ · database/ · types/
 ```
@@ -257,14 +258,16 @@ Roadmap §3.7 — Definition of Done:
 
 ---
 
-### فاز P4 — Group Birthday → **0%** ⬜
+### فاز P4 — Group Birthday → **100%** ✅
 
 | قابلیت | وضعیت | شواهد |
 |---|---|---|
-| ثبت گروه (6.1) | ❌ | `middleware/hydrate-user.ts:42` صریحاً `if (ctx.chat?.type !== 'private') return` — بات **فعالانه گروه‌ها را رد می‌کند** |
-| Group Birthdays (6.2) | ❌ | — |
-| Announcement (6.3) | ❌ | — |
-| Privacy (6.4) | ❌ | — |
+| ثبت گروه (6.1) | ✅ | `GroupChat` + `GroupService.register`؛ ثبت با افزودن به گروه و هر دستور `/group` |
+| Group Birthdays (6.2) | ✅ | `GroupBirthday` جداست از `Person`؛ `/group add نام \\| ۱۸ مهر ۱۳۸۰` و حذف با شماره |
+| Announcement (6.3) | ✅ | `GroupBirthdayJob` ساعت ۹ منطقهٔ زمانی گروه، claim اتمیک `(birthday, year)`، release در خطای ارسال |
+| Privacy (6.4) | ✅ | فقط لیست عمومی گروه دیده/اعلام می‌شود؛ حذف ربات = حذف کامل دادهٔ گروه (`forgetGroup`) |
+| مجوز | ✅ | هر تغییر با `getChatMember` و وضعیت `creator`/`administrator` چک می‌شود |
+| Tests | ✅ | ۶ تست سرویس + ۴ تست گرامر + ۲ تست job + ۲ تست Bot Flow · migration `20261127142349_p4_groups` |
 
 ---
 
@@ -285,7 +288,7 @@ Roadmap §3.7 — Definition of Done:
 | Active Users | ✅ | `lastSeenAt` با بازهٔ ۲۴ ساعت و ۷ روز |
 | Retention D1/D7/D30 | ✅ | یک کوئری تجمیعی SQL روی `User` — cohort و بازگشت |
 | Feature Usage | ✅ | رویدادهای `feature_dashboard/search/calendar/gifts` (یک‌بار در روز برای هر کاربر) |
-| Gift / AI / Group Usage | ✅ / آماده | هدیه پیاده‌سازی شده؛ AI و Group رویدادشان در فهرست بسته رزرو است |
+| Gift / AI / Group Usage | ✅ / آماده | هدیه و گروه پیاده‌سازی شده؛ رویداد AI در فهرست بسته رزرو است |
 | Privacy | ✅ | `userKey = HMAC-SHA256(ANALYTICS_SECRET, userId)`، بدون اسم/یادداشت/متن پیام + حذف با پاک‌کردن حساب |
 | Kill switch | ✅ | `ANALYTICS_ENABLED=false` کل مسیر را no-op می‌کند |
 | Tests | ✅ | ۸ تست سرویس + ۲ تست ویو + تست Bot Flow برای wiring · migration `20261127131042_p8_analytics` |
@@ -313,23 +316,23 @@ Roadmap §3.7 — Definition of Done:
 
 ---
 
-## ۵. وضعیت Feature Flags (Roadmap §17) — نیازمند اصلاح
+## ۵. وضعیت Feature Flags (Roadmap §17) — ✅ پیاده‌سازی شد
 
-Roadmap می‌خواهد: `GIFTS_ENABLED=false`، `GROUPS_ENABLED=false`، `AI_ENABLED=false`، `WISHLIST_ENABLED=false` — یعنی **متغیر محیطی**.
+پرچم‌ها در `src/config/feature-flags.ts` متمرکز شده‌اند، در `.env` خوانده می‌شوند، در `/health` گزارش می‌شوند و در تست‌ها round-trip دارند. مقدار نامعتبر به پیش‌فرض برمی‌گردد تا یک تایپو باعث روشن‌شدن تصادفی نشود.
 
-**وضعیت فعلی: سیستم Flag وجود ندارد.** فقط ۵ ثابت `false` هاردکد:
+| پرچم | متغیر | پیش‌فرض | وضعیت |
+|---|---|---|---|
+| Dashboard | `DASHBOARD_ENABLED` | روشن | ✅ |
+| Search | `SEARCH_ENABLED` | روشن | ✅ |
+| Calendar | `CALENDAR_ENABLED` | روشن | ✅ |
+| Snooze | `SNOOZE_ENABLED` | روشن | ✅ |
+| Health Check | `HEALTHCHECK_ENABLED` | روشن | ✅ |
+| Payments | `PAYMENTS_ENABLED` | روشن | ✅ |
+| Gifts | `GIFTS_ENABLED` | روشن | ✅ |
+| Groups | `GROUPS_ENABLED` | روشن | ✅ |
+| AI | `AI_ENABLED` | خاموش | ⬜ هنوز UI ندارد |
 
-| محل | ثابت |
-|---|---|
-| `modules/ai/ai.service.ts:21` | `AI_MODULE_ENABLED = false` |
-| `modules/gifts/gift.service.ts:19` | `GIFT_MODULE_ENABLED = false` |
-| `modules/groups/group.service.ts:19` | `GROUP_MODULE_ENABLED = false` |
-| `modules/wishlist/wishlist.service.ts:20` | `WISHLIST_MODULE_ENABLED = false` |
-| `modules/messages/message.service.ts:16` | `MESSAGE_MODULE_ENABLED = false` |
-
-**فقدان:** محیطی نیست · رجیستری متمرکز ندارد · UI gating ندارد · تست ندارد.
-
-> نتیجه عملی: الزام Roadmap §17 «Featureهای آماده‌نبوده نباید در UI نمایش داده شوند» فعلاً با «اصلاً وجود ندارند» برآورده می‌شود — که پاسخ درستی است، ولی با ابزار اشتباه.
+> قانون Roadmap §17 رعایت شده: پرچم جای منطق کسب‌وکار را نمی‌گیرد و فقط **دسترسی/نمایش** را کنترل می‌کند؛ خاموش‌کردن یک پرچم داده را خراب نمی‌کند.
 
 ---
 
@@ -457,8 +460,9 @@ Roadmap می‌خواهد: `GIFTS_ENABLED=false`، `GROUPS_ENABLED=false`، `AI_
 - ❌ Redis / BullMQ (فاز ۱۱) — تا وقتی load واقعی نیاز را ثابت نکند
 - ❌ Microservices — Modular Monolith فعلی کافی است
 - ✅ Payment Sandbox/Stars/Zarinpal/دستی (فاز ۱۰) — پیاده‌سازی شد؛ پرداخت واقعی نیازمند credentials است
-- ❌ Web Dashboard / Mini App (فاز ۹) — فعلاً داخل خود تلگرام
-- 🟡 Analytics (فاز ۸) — هنوز پیاده‌سازی نشده
+- ✅ Web Dashboard / Mini App (فاز ۹) — SPA داخل تلگرام با مرکز فرمان ادمین
+- ✅ Analytics (فاز ۸) — رویداد بی‌نام، `/stats` و نگهداشت D1/D7/D30
+- ✅ Group Birthday (فاز ۴) — `/group`، لیست عمومی و اعلان روز تولد
 - ❌ B2B / Business — طبق تصمیم محصول حذف شد
 
 ---
@@ -467,19 +471,19 @@ Roadmap می‌خواهد: `GIFTS_ENABLED=false`، `GROUPS_ENABLED=false`، `AI_
 
 ```text
 کل Roadmap (P0 → P11)
-████████████████████████████████████████████████████████░░  55%
+████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░  66%
   P0  MVP               ████████████████████  100%  ✅
   P1  UX + Reliability   ████████████████████  100%  ✅
   P2  Gift System       ████████████████████  100%  ✅
   P3  AI                ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
-  P4  Groups            ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
+  P4  Groups            ████████████████████  100%  ✅
   P5  Gift Pool         ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
   P6  Planner           ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
   P7  Personalization   ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
   P8  Analytics         ████████████████████  100%  ✅
   P9  Web / Mini App    ████████████████████  100%  ✅
-  P10 Monetization      ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
-  P11 Scale             ░░░░░░░░░░░░░░░░░░░░░░    0%  ⬜
+  P10 Monetization      ████████░░░░░░░░░░░░░░   40%  🟡
+  P11 Scale             ███░░░░░░░░░░░░░░░░░░░   15%  🟡
 
 فاصله تا MVP اولیه:  ✅ بسته شد (۵ از ۵ کار، فقط مسیر Docker اجرا نشد)
 فاصله تا اتمام P1:      ✅ بسته شد (۹ از ۹ بند؛ ۴۸۳ تست، ۰ خطا)
@@ -493,8 +497,10 @@ Roadmap می‌خواهد: `GIFTS_ENABLED=false`، `GROUPS_ENABLED=false`، `AI_
 ۴. درصد کل = Σ(درصد فاز × وزن فاز) ÷ ۱۰۷
 
 ```text
-(1.00×20) + (0.28×16) + 0 = 24.5
-24.5 ÷ 107 = 22.9%  →  23%
+(1.00×20) + (1.00×16) + (1.00×14) + (0×12) + (1.00×10)
++ (0×8) + (0×7) + (0×6) + (1.00×5) + (1.00×4)
++ (0.40×3) + (0.15×2) = 70.5
+70.5 ÷ 107 = 65.9%  →  66%
 ```
 
 > ⚠️ این اعداد **تخمین بر پایهٔ شواهد کد** هستند، نه زمان‌بندی. طبق خود Roadmap §23 این Barها «رتبه‌بندی محصولی نیستند؛ صرفاً نشان‌دهندهٔ ترتیب پیشنهادی توسعه و وابستگی فنی Featureها».

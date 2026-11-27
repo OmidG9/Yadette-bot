@@ -41,6 +41,7 @@ export const fa = {
     payments: 'پرداخت‌های دستی (ادمین)',
     admin: 'بررسی دسترسی ادمین',
     app: 'مینی‌اپ یادته',
+    group: 'تولدهای گروه',
   },
   /** The single hint that tells a user how to leave any step. */
   hint: {
@@ -295,6 +296,37 @@ export const fa = {
     resetDefaults: '🔄 پیش‌فرض',
     save: '✅ ذخیره و ثبت',
     legend: '<i>✅ یعنی یادت میارم · ⬜️ یعنی نه</i>',
+  },
+  /** Phase 4 — group birthdays. */
+  group: {
+    title: '🎂 <b>تولدهای {{name}}</b>',
+    announcementsOn: '⏰ اعلان تولد: <b>روشن</b>',
+    announcementsOff: '🔕 اعلان تولد: <b>خاموش</b>',
+    empty: 'هنوز کسی در لیست تولدهای گروه نیست.',
+    item: '{{index}}. <b>{{name}}</b> — {{date}} · {{countdown}}',
+    help: [
+      '<b>راهنمای گروه</b>',
+      '',
+      '<code>/group</code> — دیدن تولدهای گروه',
+      '<code>/group add نام | ۱۸ مهر ۱۳۸۰</code> — افزودن تولد (سال اختیاری)',
+      '<code>/group remove ۲</code> — حذف مورد شماره ۲',
+      '<code>/group on</code> / <code>/group off</code> — روشن/خاموش کردن اعلان تولد',
+      '',
+      '👮 برای اینکه ربات بتواند نقش ادمین‌ها را بررسی کند، آن را <b>ادمین گروه</b> کن.',
+      '🔒 فقط تولدهایی که ادمین گروه اینجا اضافه می‌کند دیده می‌شوند؛ اطلاعات شخصی اعضا از چت خصوصی به گروه نمی‌آید.',
+    ].join('\n'),
+    adminOnly: '⛔ فقط ادمین گروه می‌تواند این کار را انجام دهد.',
+    addUsage: '📝 برای افزودن: <code>/group add رضا | ۱۸ مهر</code>',
+    added: '✅ <b>{{name}}</b> به تولدهای گروه اضافه شد.',
+    removed: '🗑 <b>{{name}}</b> از تولدهای گروه حذف شد.',
+    invalid: '❌ تاریخ را نشناختم. مثل <code>/group add رضا | ۱۸ مهر</code> بفرست.',
+    full: 'لیست تولدهای گروه پر شده است.',
+    notFound: '🔍 موردی با این شماره پیدا نشد.',
+    enabled: '✅ اعلان تولد در گروه روشن شد.',
+    disabled: '🔕 اعلان تولد در گروه خاموش شد.',
+    intro:
+      '🎂 سلام! من «یادته» هستم.\n\nتولدهای گروه را نگه می‌دارم و می‌توانم صبح روز تولد در گروه اعلام کنم.\n\n{{help}}',
+    announcement: '🎉 <b>امروز تولد {{name}} است!</b>\n\nبهش تبریک بگو 🎂',
   },
   /** §4 — gift ideas, history, wishlist and budget. */
   gifts: {

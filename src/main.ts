@@ -8,9 +8,10 @@ import { createContainer } from './container.js';
 import { createBot } from './bot/bot.js';
 import { sendText } from './bot/helpers.js';
 import { connectDatabase, disconnectDatabase } from './database/client.js';
-import { Scheduler } from './modules/reminders/reminder.scheduler.js';
+import { Scheduler, type ScheduledTask } from './modules/reminders/reminder.scheduler.js';
 import { healthText } from './modules/health/health.service.js';
 import { BirthdayReminderJob } from './jobs/birthday-reminder.job.js';
+import { GroupBirthdayJob } from './jobs/group-birthday.job.js';
 import { logger } from './shared/logger/index.js';
 import { toError } from './shared/errors/index.js';
 import { installShutdownHandlers } from './shared/lifecycle/shutdown.js';
@@ -89,7 +90,22 @@ async function main(): Promise<void> {
     canSnooze: featureFlags.isEnabled('snooze'),
     analytics: services.analytics,
   });
-  const scheduler = new Scheduler([job], env.REMINDER_CHECK_INTERVAL_MS);
+  const tasks: ScheduledTask[] = [job];
+  if (featureFlags.isEnabled('groups')) {
+    tasks.push(new GroupBirthdayJob({ groups: services.groups, bot }));
+    await bot.api
+      .setMyCommands([{ command: 'group', description: t('commands.group') }], {
+        scope: { type: 'all_group_chats' },
+      })
+      .catch((error: unknown) => {
+        logger.warn(
+          { event: 'group.commands.failed', err: toError(error) },
+          'could not set the group command menu',
+        );
+      });
+  }
+
+  const scheduler = new Scheduler(tasks, env.REMINDER_CHECK_INTERVAL_MS);
   schedulerRef.probe = scheduler;
 
   logger.info({ event: 'app.features', flags: featureFlags.snapshot() }, 'feature flags resolved');

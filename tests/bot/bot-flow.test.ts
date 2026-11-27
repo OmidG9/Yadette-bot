@@ -15,6 +15,8 @@ import { CalendarFeedService } from '../../src/modules/birthdays/calendar-feed.j
 import { GiftService } from '../../src/modules/gifts/gift.service.js';
 import { AnalyticsService } from '../../src/modules/analytics/analytics.service.js';
 import { FakeAnalyticsRepository } from '../helpers/fake-analytics.repository.js';
+import { GroupService } from '../../src/modules/groups/group.service.js';
+import { FakeGroupRepository } from '../helpers/fake-group.repository.js';
 import { FakeGiftRepository } from '../helpers/fake-gift.repository.js';
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
 import {
@@ -75,7 +77,7 @@ interface Button {
 }
 
 /** A Telegram server that records what the bot sent instead of sending it. */
-function telegramFake(): {
+function telegramFake(chatMemberStatus = 'administrator'): {
   fetch: typeof fetch;
   calls: ApiCall[];
   clear: () => void;
@@ -122,6 +124,10 @@ function telegramFake(): {
       },
       answerCallbackQuery: true,
       setMyCommands: true,
+      getChatMember: {
+        status: chatMemberStatus,
+        user: { id: FROM.id, is_bot: false, first_name: 'Sara' },
+      },
     };
 
     const result = Object.prototype.hasOwnProperty.call(results, method) ? results[method] : true;
@@ -218,6 +224,21 @@ function messageUpdate(text: string): Update {
   } as Update;
 }
 
+/** A message sent in a group, where the private user hydration must not run. */
+function groupMessageUpdate(text: string, chatId = -1001234567890): Update {
+  updateSeq += 1;
+  return {
+    update_id: updateSeq,
+    message: {
+      message_id: updateSeq,
+      date: 0,
+      chat: { id: chatId, type: 'supergroup', title: 'گروه خانواده' },
+      from: FROM,
+      text,
+    },
+  };
+}
+
 /** A tap on an inline button, carrying the id of the message it sits on. */
 function callbackUpdate(data: string, messageId = 900): Update {
   updateSeq += 1;
@@ -236,6 +257,7 @@ function callbackUpdate(data: string, messageId = 900): Update {
 async function buildBot(options?: {
   calendarFeed?: CalendarFeedService;
   analytics?: AnalyticsService;
+  chatMemberStatus?: string;
 }): Promise<{
   bot: ReturnType<typeof createBot>;
   telegram: ReturnType<typeof telegramFake>;
@@ -266,9 +288,10 @@ async function buildBot(options?: {
     calendarFeed: options?.calendarFeed ?? new CalendarFeedService(null),
     gifts: new GiftService(new FakeGiftRepository(), personService),
     analytics: options?.analytics ?? new AnalyticsService(null, 'test-secret'),
+    groups: new GroupService(new FakeGroupRepository(), 'Asia/Tehran'),
   };
 
-  const telegram = telegramFake();
+  const telegram = telegramFake(options?.chatMemberStatus);
   const bot = createBot({
     token: 'test-token',
     services,
@@ -935,6 +958,44 @@ describe('the gift screen', () => {
 
     expect(flowStore.peek('user1')?.flow).toBe('gift');
     expect(telegram.lastText()).toContain('اسم هدیه رو نشناختم');
+  });
+});
+
+describe('group birthdays', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+    // The local `.env` may still have GROUPS_ENABLED=false; these tests are
+    // about the group behaviour itself, not the operator's rollout flag.
+    vi.spyOn(featureFlags, 'isEnabled').mockImplementation((name) => name === 'groups');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('adds a public birthday to the group list and toggles announcements', async () => {
+    const { bot, telegram } = await buildBot();
+
+    await bot.handleUpdate(groupMessageUpdate('/group add رضا | ۱۸ مهر ۱۳۸۰'));
+
+    expect(telegram.lastText()).toContain('تولدهای گروه خانواده');
+    expect(telegram.lastText()).toContain('رضا');
+    expect(telegram.lastText()).toContain('۱۸ مهر ۱۳۸۰');
+
+    await bot.handleUpdate(groupMessageUpdate('/group on'));
+
+    expect(telegram.lastText()).toContain('اعلان تولد در گروه روشن شد');
+  });
+
+  it('refuses a mutation from a non-admin member', async () => {
+    const { bot, telegram } = await buildBot({ chatMemberStatus: 'member' });
+
+    await bot.handleUpdate(groupMessageUpdate('/group add رضا | ۱۸ مهر ۱۳۸۰'));
+
+    expect(telegram.lastText()).toContain('فقط ادمین گروه');
+    expect(telegram.lastText()).not.toContain('۱۸ مهر ۱۳۸۰');
   });
 });
 

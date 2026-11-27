@@ -60,7 +60,8 @@ src/
     birthdays/         محاسبه تکرار سالانه (Jalali) — خالص و قابل تست
     reminders/         یادآوری‌ها، due detection، claim/release
     settings/          منطقه زمانی، زبان، فعال/غیرفعال یادآوری
-    gifts|groups|wishlist|messages|ai/   placeholder غیرفعال برای فاز بعد
+    gifts|groups|analytics|miniapp/   فعال (P2/P4/P8/P9)
+    wishlist|messages|ai/             placeholder غیرفعال برای فاز بعد
   jobs/                ارسال یادآوری در Telegram
   shared/              config، logger، errors، i18n، تاریخ و ابزارها
 ```
@@ -205,4 +206,18 @@ node --input-type=module -e "import('./dist/main.js'); setTimeout(() => process.
 
 **مینی‌اپ تلگرام** هم اضافه شد: یک SPA فارسی/RTL با طراحی تیره و شیشه‌ای برای خانه، افراد، تقویم، هدیه‌ها، تنظیمات و مرکز فرمان ادمین. فعال‌سازی و امنیت: [`docs/MINIAPP.md`](docs/MINIAPP.md).
 
-برای مقیاس افقی، `Scheduler` و `BirthdayReminderJob` طوری نوشته شده‌اند که جایگزینی با BullMQ فقط تغییر محل اجرا باشد. `groups`، `messages` و `ai` هنوز placeholder و پشت Feature Flag خاموش‌اند. وضعیت دقیق در [`docs/ROADMAP-STATUS.md`](docs/ROADMAP-STATUS.md).
+## تولد در گروه
+
+ربات را به گروه اضافه کن؛ پیام خوش‌آمد و راهنمای دستورها می‌آید. فقط ادمین گروه می‌تواند لیست را تغییر دهد:
+
+```bash
+/group                          # دیدن لیست تولدهای گروه
+/group add رضا | ۱۸ مهر ۱۳۸۰    # نام | تاریخ (سال اختیاری)
+/group remove ۲                 # حذف مورد شماره ۲
+/group on                       # روشن‌کردن اعلام روز تولد
+/group off                      # خاموش‌کردن اعلام
+```
+
+لیست گروه کاملاً جداست از افراد خصوصی: هیچ اسم، یادداشت یا علاقه‌ای از چت خصوصی به گروه نمی‌رود. اعلان هر تولد سالی یک‌بار و از ساعت ۹ به وقت گروه ارسال می‌شود؛ claim اتمیک در دیتابیس از ارسال تکراری با چند worker جلوگیری می‌کند. اگر ربات از گروه حذف شود، دادهٔ همان گروه پاک می‌شود. با `GROUPS_ENABLED=false` کل این مسیر خاموش می‌شود.
+
+برای مقیاس افقی، `Scheduler` و `BirthdayReminderJob` طوری نوشته شده‌اند که جایگزینی با BullMQ فقط تغییر محل اجرا باشد. `messages` و `ai` هنوز placeholder و پشت Feature Flag خاموش‌اند. وضعیت دقیق در [`docs/ROADMAP-STATUS.md`](docs/ROADMAP-STATUS.md).

@@ -291,6 +291,61 @@ model GiftBudget {
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 }
 
+/// Phase 4 — a Telegram group that opted into the shared birthday list.
+///
+/// Group birthdays are deliberately separate from `Person`: a private contact,
+/// note or interest must never leak into a group. A group admin explicitly adds
+/// the public entries the group is allowed to see.
+model GroupChat {
+  id             String   @id @default(cuid())
+  telegramChatId String   @unique
+  title          String
+  timezone       String   @default("Asia/Tehran")
+  announcements  Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  birthdays GroupBirthday[]
+  logs      GroupAnnouncementLog[]
+
+  @@index([announcements])
+}
+
+/// One entry of the group's public birthday list.
+model GroupBirthday {
+  id                  String   @id @default(cuid())
+  groupId             String
+  name                String
+  birthMonth          Int
+  birthDay            Int
+  birthYear           Int?
+  createdByTelegramId String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  group GroupChat             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  logs  GroupAnnouncementLog[]
+
+  @@unique([groupId, name, birthMonth, birthDay])
+  @@index([groupId, birthMonth, birthDay])
+}
+
+/// One year's announcement for one group birthday; the unique key prevents a
+/// second worker from posting the same birthday twice.
+model GroupAnnouncementLog {
+  id         String   @id @default(cuid())
+  groupId    String
+  birthdayId String
+  jalaliYear Int
+  sentAt     DateTime @default(now())
+
+  group    GroupChat    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  birthday GroupBirthday @relation(fields: [birthdayId], references: [id], onDelete: Cascade)
+
+  @@unique([birthdayId, jalaliYear])
+  @@index([groupId, jalaliYear])
+}
+
 /// Phase 8 — one anonymized product event.
 ///
 /// There is deliberately no User relation: the key is an HMAC of the internal

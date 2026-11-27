@@ -16,6 +16,7 @@ import { createAddInterestFlow } from './conversations/add-interest.js';
 import { createSearchFlow } from './conversations/search.js';
 import { createPaymentReceiptFlow } from './conversations/payment-receipt.js';
 import { createGiftFlow } from './conversations/gift.js';
+import { createGroupMiddleware, registerGroupUpdates } from './conversations/group.js';
 import { handleStart } from './commands/start.js';
 import { handleCancel } from './commands/cancel.js';
 import { mainMenuLabels, mainMenuKeyboard } from './keyboards/main.js';
@@ -72,6 +73,10 @@ export function createBot({ token, services, flowStore, client }: CreateBotDeps)
   ];
 
   bot.use(errorHandler());
+  // Group updates have no private user; they are intercepted before hydration
+  // so the private flow middleware can never read a group message as an answer.
+  registerGroupUpdates(bot, services);
+  bot.use(createGroupMiddleware(services));
   bot.use(hydrateUser(services));
   bot.use(createFlowMiddleware(flowStore, flows));
 

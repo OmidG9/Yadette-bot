@@ -21,6 +21,8 @@ import { PrismaGiftRepository } from './modules/gifts/gift.repository.js';
 import { GiftService } from './modules/gifts/gift.service.js';
 import { PrismaAnalyticsRepository } from './modules/analytics/analytics.repository.js';
 import { AnalyticsService } from './modules/analytics/analytics.service.js';
+import { PrismaGroupRepository } from './modules/groups/group.repository.js';
+import { GroupService } from './modules/groups/group.service.js';
 
 export interface Services {
   users: UserService;
@@ -35,6 +37,7 @@ export interface Services {
   calendarFeed: CalendarFeedService;
   gifts: GiftService;
   analytics: AnalyticsService;
+  groups: GroupService;
 }
 
 export interface Container {
@@ -56,6 +59,7 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
   const billingRepository = new PrismaBillingRepository(prisma);
   const planService = new PlanService(billingRepository);
   const giftRepository = new PrismaGiftRepository(prisma);
+  const groupRepository = new PrismaGroupRepository(prisma);
   const flowStore = new PrismaFlowStore(prisma);
   const analytics = new AnalyticsService(
     env.ANALYTICS_ENABLED ? new PrismaAnalyticsRepository(prisma) : null,
@@ -94,6 +98,7 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
     calendarFeed,
     gifts: new GiftService(giftRepository, personService),
     analytics,
+    groups: new GroupService(groupRepository, env.DEFAULT_TIMEZONE),
   };
 
   return { services, flowStore };

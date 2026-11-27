@@ -61,7 +61,7 @@ const flagDefinitions = {
    * off and have no UI, but are declared here so one place decides reachability.
    */
   gifts: { env: 'GIFTS_ENABLED', defaultOn: true, description: 'Gift ideas, history and wishlist.' },
-  groups: { env: 'GROUPS_ENABLED', defaultOn: false, description: 'Group birthdays and announcements.' },
+  groups: { env: 'GROUPS_ENABLED', defaultOn: true, description: 'Group birthdays and announcements.' },
   ai: { env: 'AI_ENABLED', defaultOn: false, description: 'AI gift and message suggestions.' },
 } as const;
 

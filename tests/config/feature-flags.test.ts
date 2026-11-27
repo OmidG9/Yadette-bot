@@ -17,13 +17,12 @@ describe('createFeatureFlags', () => {
       'snooze',
       'healthCheck',
       'gifts',
+      'groups',
     ] as const) {
       expect(flags.isEnabled(name), name).toBe(true);
     }
-    // Groups and AI still have no UI; enabling them would only expose dead ends.
-    for (const name of ['groups', 'ai'] as const) {
-      expect(flags.isEnabled(name), name).toBe(false);
-    }
+    // AI still has no UI; enabling it would only expose a dead end.
+    expect(flags.isEnabled('ai')).toBe(false);
   });
 
   it('reads every spelling a human might type in a .env file', () => {
@@ -42,14 +41,14 @@ describe('createFeatureFlags', () => {
    */
   it('falls back to the default for a value it cannot read', () => {
     expect(createFeatureFlags({ SEARCH_ENABLED: 'maybe' }).isEnabled('search')).toBe(true);
-    // A not-yet-shipped Phase 2 feature with a typo stays off rather than
-    // appearing by accident. Gifts are shipped now, groups are not.
-    expect(createFeatureFlags({ GROUPS_ENABLED: 'maybe' }).isEnabled('groups')).toBe(false);
+    // A not-yet-shipped feature with a typo stays off rather than appearing by
+    // accident. Gifts and groups are shipped; AI is not.
+    expect(createFeatureFlags({ AI_ENABLED: 'maybe' }).isEnabled('ai')).toBe(false);
   });
 
   it('treats an empty value as unset', () => {
     expect(createFeatureFlags({ SEARCH_ENABLED: '' }).isEnabled('search')).toBe(true);
-    expect(createFeatureFlags({ GROUPS_ENABLED: '' }).isEnabled('groups')).toBe(false);
+    expect(createFeatureFlags({ AI_ENABLED: '' }).isEnabled('ai')).toBe(false);
   });
 
   it('ships the completed gift phase on by default', () => {

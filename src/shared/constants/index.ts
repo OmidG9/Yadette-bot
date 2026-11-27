@@ -21,6 +21,10 @@ export const MAX_NOTES_LENGTH = 1000;
 /** Maximum length of a single interest. */
 export const MAX_INTEREST_LENGTH = 40;
 
+/** Group birthday list cap and the hour announcements start (Phase 4). */
+export const MAX_GROUP_BIRTHDAYS = 200;
+export const GROUP_ANNOUNCEMENT_HOUR = 9;
+
 /** Gift title, note, price and list caps (Phase 2). */
 export const MAX_GIFT_TITLE_LENGTH = 100;
 export const MAX_GIFT_NOTE_LENGTH = 300;

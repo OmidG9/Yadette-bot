@@ -528,6 +528,16 @@ async function boot() {
       ? themeFromQuery
       : storedTheme() || (tg?.colorScheme === 'light' ? 'light' : 'dark'),
   );
+  // Follow the Telegram client when the user has not picked a theme themselves;
+  // an explicit choice always wins and is never overwritten by this event.
+  try {
+    tg?.onEvent?.('themeChanged', () => {
+      if (storedTheme()) return;
+      applyTheme(tg?.colorScheme === 'light' ? 'light' : 'dark');
+    });
+  } catch {
+    /* older clients do not implement onEvent */
+  }
   setupIcons();
   bindEvents();
 

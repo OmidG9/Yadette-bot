@@ -61,12 +61,27 @@ const flagDefinitions = {
    * implemented but deliberately off: it needs a provider key and an explicit
    * per-user consent, so a self-hosted install must opt in.
    */
-  gifts: { env: 'GIFTS_ENABLED', defaultOn: true, description: 'Gift ideas, history and wishlist.' },
-  groups: { env: 'GROUPS_ENABLED', defaultOn: true, description: 'Group birthdays and announcements.' },
+  gifts: {
+    env: 'GIFTS_ENABLED',
+    defaultOn: true,
+    description: 'Gift ideas, history and wishlist.',
+  },
+  groups: {
+    env: 'GROUPS_ENABLED',
+    defaultOn: true,
+    description: 'Group birthdays and announcements.',
+  },
+  planner: {
+    env: 'PLANNER_ENABLED',
+    defaultOn: true,
+    description: 'Birthday checklists and important dates.',
+  },
   ai: { env: 'AI_ENABLED', defaultOn: false, description: 'AI gift and message suggestions.' },
 } as const;
 
-export const FEATURE_NAMES = Object.keys(flagDefinitions) as readonly (keyof typeof flagDefinitions)[];
+export const FEATURE_NAMES = Object.keys(
+  flagDefinitions,
+) as readonly (keyof typeof flagDefinitions)[];
 
 export type FeatureName = keyof typeof flagDefinitions;
 

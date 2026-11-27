@@ -18,10 +18,12 @@ import { AnalyticsService } from '../../src/modules/analytics/analytics.service.
 import { FakeAnalyticsRepository } from '../helpers/fake-analytics.repository.js';
 import { GroupService } from '../../src/modules/groups/group.service.js';
 import { GroupPoolService } from '../../src/modules/groups/group-pool.service.js';
+import { PlannerService } from '../../src/modules/planner/planner.service.js';
 import { AIService } from '../../src/modules/ai/ai.service.js';
 import { FakeAIUsageRepository } from '../helpers/fake-ai.repository.js';
 import { FakeGroupRepository } from '../helpers/fake-group.repository.js';
 import { FakeGroupPoolRepository } from '../helpers/fake-group-pool.repository.js';
+import { FakePlannerRepository } from '../helpers/fake-planner.repository.js';
 import { FakeGiftRepository } from '../helpers/fake-gift.repository.js';
 import { FakePersonRepository } from '../helpers/fake-person.repository.js';
 import {
@@ -45,6 +47,7 @@ import {
   aiToneCallback,
   calendarExportCallback,
   calendarMonthCallback,
+  datesAddCallback,
   flowBackCallback,
   giftActionCallback,
   navCallback,
@@ -344,6 +347,7 @@ async function buildBot(options?: {
     analytics: options?.analytics ?? new AnalyticsService(null, 'test-secret'),
     groups: groupService,
     groupPools: new GroupPoolService(new FakeGroupPoolRepository(), groupService),
+    planner: new PlannerService(new FakePlannerRepository(), personService),
     ai: aiService,
   };
 
@@ -1147,6 +1151,71 @@ describe('health command', () => {
 
     expect(telegram.lastText()).toContain('وضعیت بات');
     expect(telegram.lastText()).toContain('در دسترس');
+  });
+});
+
+describe('birthday planner', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('seeds and toggles a birthday checklist from the person screen', async () => {
+    const { bot, telegram, people } = await buildBot();
+    const person = await people.create({
+      userId: 'user1',
+      name: 'سارا',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: null,
+      interests: [],
+    });
+
+    await bot.handleUpdate(callbackUpdate(personCallback('checklist', person.id)));
+    expect(telegram.lastText()).toContain('چک‌لیست تولد سارا');
+
+    const seed = telegram
+      .lastButtons()
+      .find((button) => button.callback_data?.startsWith('ck:seed'));
+    expect(seed).toBeDefined();
+    await bot.handleUpdate(callbackUpdate(seed!.callback_data!));
+
+    expect(telegram.lastText()).toContain('۰ از ۶ کار انجام شده');
+
+    const toggle = telegram
+      .lastButtons()
+      .find((button) => button.callback_data?.startsWith('ck:toggle'));
+    await bot.handleUpdate(callbackUpdate(toggle!.callback_data!));
+
+    expect(telegram.lastText()).toContain('۱ از ۶ کار انجام شده');
+  });
+
+  it('adds an important date through the flow', async () => {
+    const { bot, telegram, people } = await buildBot();
+    const person = await people.create({
+      userId: 'user1',
+      name: 'سارا',
+      birthMonth: 7,
+      birthDay: 18,
+      birthYear: null,
+      interests: [],
+    });
+
+    await bot.handleUpdate(callbackUpdate(personCallback('dates', person.id)));
+    expect(telegram.lastText()).toContain('تاریخ‌های مهم سارا');
+
+    await bot.handleUpdate(callbackUpdate(datesAddCallback(person.id)));
+    expect(telegram.lastText()).toContain('نوع | تاریخ');
+
+    await bot.handleUpdate(messageUpdate('wedding | ۱۸ مهر ۱۳۹۰'));
+
+    expect(telegram.lastText()).toContain('سالگرد ازدواج');
+    expect(telegram.lastText()).toContain('ثبت شد');
+    expect(telegram.lastText()).toContain('۱۵ سال');
   });
 });
 

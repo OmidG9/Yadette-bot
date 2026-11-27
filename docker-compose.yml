@@ -75,6 +75,7 @@ services:
       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-true}
       GIFTS_ENABLED: ${GIFTS_ENABLED:-true}
       GROUPS_ENABLED: ${GROUPS_ENABLED:-true}
+      PLANNER_ENABLED: ${PLANNER_ENABLED:-true}
       AI_ENABLED: ${AI_ENABLED:-false}
       AI_PROVIDER: ${AI_PROVIDER:-openai}
       AI_API_KEY: ${AI_API_KEY:-}

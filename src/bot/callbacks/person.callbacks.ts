@@ -3,14 +3,11 @@ import { featureFlags } from '../../config/feature-flags.js';
 import type { AppContext } from '../context.js';
 import { editOrSend, sendText } from '../helpers.js';
 import { showGiftScreen } from '../conversations/gift.js';
+import { showChecklistScreen, showDatesScreen } from '../conversations/planner.screens.js';
 import { personDetailsKeyboard } from '../keyboards/person.js';
 import { confirmKeyboard, interestsKeyboard, reminderKeyboard } from '../keyboards/reminder.js';
 import { reminderSettingsText } from '../views/reminder.views.js';
-import {
-  personDeletedText,
-  personDetailsText,
-  interestsText,
-} from '../views/person.views.js';
+import { personDeletedText, personDetailsText, interestsText } from '../views/person.views.js';
 import { escapeHtml } from '../../shared/utils/text.js';
 import type { Services } from '../../container.js';
 import type { FlowStore } from '../conversations/flow.store.js';
@@ -101,10 +98,23 @@ export async function handlePersonCallback(
       return true;
     }
 
+    case 'person:checklist': {
+      if (!featureFlags.isEnabled('planner')) return false;
+      await deps.flowStore?.clear(userId);
+      await showChecklistScreen(ctx, services, personId);
+      return true;
+    }
+
+    case 'person:dates': {
+      if (!featureFlags.isEnabled('planner')) return false;
+      await deps.flowStore?.clear(userId);
+      await showDatesScreen(ctx, services, personId);
+      return true;
+    }
+
     default:
       return false;
   }
-
 }
 
 /**

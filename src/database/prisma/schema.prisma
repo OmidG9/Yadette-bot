@@ -142,6 +142,8 @@ model Person {
   wishlist         WishlistItem[]
   gifts            Gift[]
   giftBudget       GiftBudget?
+  checklist        ChecklistTask[]
+  importantDates   ImportantDate[]
 
   @@index([userId, deletedAt])
   @@index([userId, name])
@@ -451,4 +453,55 @@ model UserFlowState {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([updatedAt])
+}
+
+/// Phase 6 — which kind of recurring event an important date is.
+enum ImportantDateType {
+  ANNIVERSARY
+  WEDDING
+  FRIENDSHIP
+  CUSTOM
+}
+
+/// Phase 6 — every important date is yearly by default and can be one-time.
+enum ImportantDateRecurrence {
+  YEARLY
+  NONE
+}
+
+/// One to-do of a birthday checklist (§8.1/8.2).
+model ChecklistTask {
+  id        String   @id @default(cuid())
+  personId  String
+  title     String
+  done      Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId, sortOrder])
+}
+
+/// An important date beyond the birthday (§8.3/8.4): anniversaries, weddings,
+/// friendship dates or custom events. Month/day is the yearly recurrence rule;
+/// `year` is the start year (used to count "N سالگرد") and is required only for
+/// one-time (`NONE`) events.
+model ImportantDate {
+  id         String                  @id @default(cuid())
+  personId   String
+  type       ImportantDateType
+  /// Label for CUSTOM events only; fixed types get their label from i18n.
+  title      String?
+  month      Int
+  day        Int
+  year       Int?
+  recurrence ImportantDateRecurrence @default(YEARLY)
+  createdAt  DateTime                @default(now())
+  updatedAt  DateTime                @updatedAt
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId, month, day])
 }

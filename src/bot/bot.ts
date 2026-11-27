@@ -16,6 +16,12 @@ import { createAddInterestFlow } from './conversations/add-interest.js';
 import { createSearchFlow } from './conversations/search.js';
 import { createPaymentReceiptFlow } from './conversations/payment-receipt.js';
 import { createGiftFlow } from './conversations/gift.js';
+import {
+  createChecklistAddFlow,
+  createChecklistRemoveFlow,
+  createDatesAddFlow,
+  createDatesRemoveFlow,
+} from './conversations/planner.flows.js';
 import { createGroupMiddleware, registerGroupUpdates } from './conversations/group.js';
 import { handleStart } from './commands/start.js';
 import { handleCancel } from './commands/cancel.js';
@@ -34,6 +40,7 @@ import { handleReminderToggle } from './callbacks/reminder.callbacks.js';
 import { handleSnoozeCallback } from './callbacks/snooze.callbacks.js';
 import { handleGiftCallback } from './callbacks/gift.callbacks.js';
 import { handleAICallback } from './callbacks/ai.callbacks.js';
+import { handleChecklistCallback, handleDatesCallback } from './callbacks/planner.callbacks.js';
 import {
   handleBillingCallback,
   isAdminTelegramId,
@@ -72,6 +79,10 @@ export function createBot({ token, services, flowStore, client }: CreateBotDeps)
     createSearchFlow(flowStore, services),
     createPaymentReceiptFlow(services, flowStore),
     createGiftFlow(services, flowStore),
+    createChecklistAddFlow(services, flowStore),
+    createChecklistRemoveFlow(services, flowStore),
+    createDatesAddFlow(services, flowStore),
+    createDatesRemoveFlow(services, flowStore),
   ];
 
   bot.use(errorHandler());
@@ -327,6 +338,14 @@ async function dispatchCallback(
 
   if (data.kind.startsWith('ai:')) {
     return handleAICallback(ctx, data, { services, flowStore });
+  }
+
+  if (data.kind.startsWith('ck:')) {
+    return handleChecklistCallback(ctx, data, { services, flowStore });
+  }
+
+  if (data.kind.startsWith('dt:')) {
+    return handleDatesCallback(ctx, data, { services, flowStore });
   }
 
   if (

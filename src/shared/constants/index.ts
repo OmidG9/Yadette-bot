@@ -29,6 +29,11 @@ export const GROUP_ANNOUNCEMENT_HOUR = 9;
 export const MAX_GROUP_POOL_TITLE_LENGTH = 80;
 export const MAX_GROUP_POOL_CONTRIBUTIONS = 200;
 
+/** Phase 6 — birthday checklists and important dates. */
+export const MAX_CHECKLIST_TASKS = 30;
+export const MAX_IMPORTANT_DATES = 30;
+export const MAX_PLANNER_TITLE_LENGTH = 120;
+
 /** Gift title, note, price and list caps (Phase 2). */
 export const MAX_GIFT_TITLE_LENGTH = 100;
 export const MAX_GIFT_NOTE_LENGTH = 300;

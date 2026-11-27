@@ -39,6 +39,14 @@ export function personDetailsKeyboard(
   }
   if (hasOptionalRow) keyboard.row();
 
+  // Phase 6 — the birthday planner lives next to the gift screen.
+  if (featureFlags.isEnabled('planner')) {
+    keyboard
+      .text(t('buttons.checklist', lang), personCallback('checklist', personId))
+      .text(t('buttons.dates', lang), personCallback('dates', personId))
+      .row();
+  }
+
   keyboard
     .text(t('buttons.editReminders', lang), personCallback('reminders', personId))
     .row()

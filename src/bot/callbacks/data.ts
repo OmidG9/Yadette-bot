@@ -3,7 +3,11 @@ import { AI_TONES } from '../../modules/ai/ai.types.js';
 
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const daysSchema = z.coerce.number().int().min(0).max(365);
-const timezoneSchema = z.string().min(1).max(64).regex(/^[A-Za-z_+\-/0-9]+$/);
+const timezoneSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z_+\-/0-9]+$/);
 /** Jalali year, bounded to a range no human will leave. */
 const jalaliYearSchema = z.coerce.number().int().min(1300).max(1500);
 const jalaliMonthSchema = z.coerce.number().int().min(1).max(12);
@@ -69,6 +73,8 @@ const PERSON_ACTIONS = [
   'reminders',
   'interests',
   'gifts',
+  'checklist',
+  'dates',
 ] as const;
 
 /** The three mini-flows behind the gift screen. */
@@ -186,9 +192,7 @@ function toCandidate(raw: string): Record<string, unknown> {
       return { kind: 'bd:back' };
     case 'qp':
       // qp:<field>:<index>
-      return isOneOf(a ?? '', QUICK_PICK_FIELDS)
-        ? { kind: `qp:${a}`, index: b }
-        : { kind: '' };
+      return isOneOf(a ?? '', QUICK_PICK_FIELDS) ? { kind: `qp:${a}`, index: b } : { kind: '' };
     case 'settings':
       // settings:tz:set:<Area/City> — the zone may contain slashes, never colons.
       if (a === 'tz') return { kind: 'settings:tz:set', timezone: c };
@@ -210,14 +214,24 @@ function toCandidate(raw: string): Record<string, unknown> {
     case 'cal':
       // cal:<jalaliYear>:<jalaliMonth> — absolute, so paging back and forth works.
       return { kind: 'cal:month', year: a, month: b };
+    case 'ck':
+      // ck:toggle:<taskId> | ck:remove:<taskId> | ck:<add|seed>:<personId>
+      return a === 'toggle' || a === 'remove'
+        ? { kind: `ck:${a}`, itemId: b }
+        : { kind: `ck:${a ?? ''}`, personId: b };
+    case 'dt':
+      // dt:remove:<dateId> | dt:add:<personId>
+      return a === 'remove'
+        ? { kind: 'dt:remove', itemId: b }
+        : { kind: `dt:${a ?? ''}`, personId: b };
     case 'snz':
       // snz:ask:<deliveryId> | snz:do:<deliveryId>:<days>
-      return a === 'do' ? { kind: 'snooze:do', deliveryId: b, days: c } : { kind: 'snooze:ask', deliveryId: b };
+      return a === 'do'
+        ? { kind: 'snooze:do', deliveryId: b, days: c }
+        : { kind: 'snooze:ask', deliveryId: b };
     case 'plan':
       // plan:buy:<plan>:<period> | plan:view
-      return a === 'buy'
-        ? { kind: 'plan:buy', plan: b, period: c }
-        : { kind: 'plan:view' };
+      return a === 'buy' ? { kind: 'plan:buy', plan: b, period: c } : { kind: 'plan:view' };
     case 'pay':
       // pay:create:<plan>:<period>:<method> | pay:sandbox:<paymentId>
       // | pay:receipt:<paymentId> | pay:approve:<paymentId> | pay:reject:<paymentId>
@@ -256,25 +270,27 @@ export function parseCallbackData(raw: string | undefined): CallbackData | null 
     (data.kind.startsWith('person:') &&
       isOneOf(data.kind.slice(7), PERSON_ACTIONS) &&
       data.personId !== undefined) ||
-    (data.kind === 'interest:del' && data.personId !== undefined && data.interestId !== undefined) ||
+    (data.kind === 'interest:del' &&
+      data.personId !== undefined &&
+      data.interestId !== undefined) ||
     (data.kind.startsWith('gift:') &&
       isOneOf(data.kind.slice(5), [...GIFT_ACTIONS, 'del']) &&
       data.personId !== undefined &&
       (data.kind !== 'gift:del' || data.itemId !== undefined)) ||
     (data.kind === 'flow:interest:add' && data.personId !== undefined) ||
-    (data.kind === 'flow:person:save') ||
-    (data.kind === 'flow:person:back') ||
-    (data.kind === 'flow:person:next') ||
-    (data.kind === 'flow:person:keep') ||
+    data.kind === 'flow:person:save' ||
+    data.kind === 'flow:person:back' ||
+    data.kind === 'flow:person:next' ||
+    data.kind === 'flow:person:keep' ||
     (data.kind === 'reminder:toggle' && data.personId !== undefined && data.days !== undefined) ||
     (data.kind === 'reminder:pending' && data.days !== undefined) ||
-    (data.kind === 'reminder:defaults') ||
+    data.kind === 'reminder:defaults' ||
     (data.kind === 'bd:month' && data.month !== undefined) ||
     (data.kind === 'bd:day' && data.day !== undefined) ||
     (data.kind === 'bd:year' && data.year !== undefined) ||
     (data.kind === 'bd:page' && data.year !== undefined) ||
-    (data.kind === 'bd:noYear') ||
-    (data.kind === 'bd:back') ||
+    data.kind === 'bd:noYear' ||
+    data.kind === 'bd:back' ||
     (data.kind.startsWith('qp:') &&
       isOneOf(data.kind.slice(3), QUICK_PICK_FIELDS) &&
       data.index !== undefined) ||
@@ -285,7 +301,7 @@ export function parseCallbackData(raw: string | undefined): CallbackData | null 
     (data.kind === 'cal:month' && data.year !== undefined && data.month !== undefined) ||
     (data.kind === 'snooze:ask' && data.deliveryId !== undefined) ||
     (data.kind === 'snooze:do' && data.deliveryId !== undefined && data.days !== undefined) ||
-    (data.kind === 'plan:view') ||
+    data.kind === 'plan:view' ||
     (data.kind === 'plan:buy' && data.plan !== undefined && data.period !== undefined) ||
     (data.kind === 'pay:create' &&
       data.plan !== undefined &&
@@ -295,10 +311,20 @@ export function parseCallbackData(raw: string | undefined): CallbackData | null 
     (data.kind === 'pay:receipt' && data.paymentId !== undefined) ||
     (data.kind === 'pay:approve' && data.paymentId !== undefined) ||
     (data.kind === 'pay:reject' && data.paymentId !== undefined) ||
-    (data.kind === 'family:invite') ||
-    (data.kind === 'family:leave') ||
+    data.kind === 'family:invite' ||
+    data.kind === 'family:leave' ||
     (data.kind === 'family:remove' && data.memberId !== undefined) ||
-    (data.kind === 'calendar:export') ||
+    data.kind === 'calendar:export' ||
+    (data.kind.startsWith('ck:') &&
+      isOneOf(data.kind.slice(3), ['toggle', 'remove']) &&
+      data.itemId !== undefined) ||
+    (data.kind.startsWith('ck:') &&
+      isOneOf(data.kind.slice(3), ['add', 'seed']) &&
+      data.personId !== undefined) ||
+    (data.kind === 'dt:remove' && data.itemId !== undefined) ||
+    (data.kind.startsWith('dt:') &&
+      isOneOf(data.kind.slice(3), ['add']) &&
+      data.personId !== undefined) ||
     (data.kind.startsWith('ai:') &&
       isOneOf(data.kind.slice(3), AI_ACTIONS) &&
       data.personId !== undefined &&
@@ -354,7 +380,8 @@ export const quickPickCallback = (field: QuickPickField, index: number): string 
 
 export const timezoneCallback = (timezone: string): string => `settings:tz:set:${timezone}`;
 
-export const deleteDataCallback = (action: 'ask' | 'yes' | 'no'): string => `settings:data:${action}`;
+export const deleteDataCallback = (action: 'ask' | 'yes' | 'no'): string =>
+  `settings:data:${action}`;
 
 export const navCallback = (
   target:
@@ -407,10 +434,8 @@ export const flowKeepCallback = (): string => 'flow:person:keep';
 export const aiMenuCallback = (personId: string): string => `ai:menu:${personId}`;
 
 /** `ai:gift:<personId>` · `ai:message:<personId>` · `ai:story:<personId>`. */
-export const aiActionCallback = (
-  action: 'gift' | 'message' | 'story',
-  personId: string,
-): string => `ai:${action}:${personId}`;
+export const aiActionCallback = (action: 'gift' | 'message' | 'story', personId: string): string =>
+  `ai:${action}:${personId}`;
 
 /** `ai:tone:<tone>:<personId>` — generate a birthday message in this tone. */
 export const aiToneCallback = (tone: (typeof AI_TONES)[number], personId: string): string =>
@@ -420,14 +445,32 @@ export const aiToneCallback = (tone: (typeof AI_TONES)[number], personId: string
 export const aiConsentCallback = (personId: string): string => `ai:consent:${personId}`;
 
 /** `ai:consent:<yes|no>:<personId>` — the explicit consent decision. */
-export const aiConsentAnswerCallback = (
-  answer: 'yes' | 'no',
-  personId: string,
-): string => `ai:consent:${answer}:${personId}`;
+export const aiConsentAnswerCallback = (answer: 'yes' | 'no', personId: string): string =>
+  `ai:consent:${answer}:${personId}`;
 
 /** `settings:ai` · `settings:ai:<on|off>` — the global AI privacy switch. */
 export const settingsAiCallback = (action?: 'on' | 'off'): string =>
   action ? `settings:ai:${action}` : 'settings:ai';
+
+// --- Phase 6 — birthday planner --------------------------------------------
+
+/** `ck:toggle:<taskId>` — flip one checklist item in place. */
+export const checklistToggleCallback = (taskId: string): string => `ck:toggle:${taskId}`;
+
+/** `ck:add:<personId>` — prompt for a new checklist item. */
+export const checklistAddCallback = (personId: string): string => `ck:add:${personId}`;
+
+/** `ck:remove:<personId>` — prompt for the number of the item to remove. */
+export const checklistRemoveCallback = (personId: string): string => `ck:remove:${personId}`;
+
+/** `ck:seed:<personId>` — fill the §8.1 default checklist. */
+export const checklistSeedCallback = (personId: string): string => `ck:seed:${personId}`;
+
+/** `dt:add:<personId>` — prompt for a new important date. */
+export const datesAddCallback = (personId: string): string => `dt:add:${personId}`;
+
+/** `dt:remove:<personId>` — prompt for the number of the date to remove. */
+export const datesRemoveCallback = (personId: string): string => `dt:remove:${personId}`;
 
 /** `settings:<section>` — the settings screen sections. */
 export const settingsCallback = (
@@ -451,17 +494,13 @@ export const paymentCreateCallback = (
   method: PayMethod,
 ): string => `pay:create:${plan}:${period}:${method}`;
 
-export const paymentSandboxCallback = (paymentId: string): string =>
-  `pay:sandbox:${paymentId}`;
+export const paymentSandboxCallback = (paymentId: string): string => `pay:sandbox:${paymentId}`;
 
-export const paymentReceiptCallback = (paymentId: string): string =>
-  `pay:receipt:${paymentId}`;
+export const paymentReceiptCallback = (paymentId: string): string => `pay:receipt:${paymentId}`;
 
-export const paymentApproveCallback = (paymentId: string): string =>
-  `pay:approve:${paymentId}`;
+export const paymentApproveCallback = (paymentId: string): string => `pay:approve:${paymentId}`;
 
-export const paymentRejectCallback = (paymentId: string): string =>
-  `pay:reject:${paymentId}`;
+export const paymentRejectCallback = (paymentId: string): string => `pay:reject:${paymentId}`;
 
 export const familyInviteCallback = (): string => 'family:invite';
 export const familyLeaveCallback = (): string => 'family:leave';

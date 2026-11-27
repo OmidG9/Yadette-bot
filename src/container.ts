@@ -28,6 +28,8 @@ import { PrismaAIUsageRepository } from './modules/ai/ai.repository.js';
 import { createAIProvider } from './modules/ai/ai.providers.js';
 import { PrismaGroupPoolRepository } from './modules/groups/group-pool.repository.js';
 import { GroupPoolService } from './modules/groups/group-pool.service.js';
+import { PrismaPlannerRepository } from './modules/planner/planner.repository.js';
+import { PlannerService } from './modules/planner/planner.service.js';
 
 export interface Services {
   users: UserService;
@@ -44,6 +46,7 @@ export interface Services {
   analytics: AnalyticsService;
   groups: GroupService;
   groupPools: GroupPoolService;
+  planner: PlannerService;
   ai: AIService;
 }
 
@@ -69,6 +72,7 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
   const groupRepository = new PrismaGroupRepository(prisma);
   const groupPoolRepository = new PrismaGroupPoolRepository(prisma);
   const groupService = new GroupService(groupRepository, env.DEFAULT_TIMEZONE);
+  const plannerRepository = new PrismaPlannerRepository(prisma);
   const flowStore = new PrismaFlowStore(prisma);
   const analytics = new AnalyticsService(
     env.ANALYTICS_ENABLED ? new PrismaAnalyticsRepository(prisma) : null,
@@ -162,6 +166,7 @@ export function createContainer(scheduler?: SchedulerProbe): Container {
     analytics,
     groups: groupService,
     groupPools: new GroupPoolService(groupPoolRepository, groupService),
+    planner: new PlannerService(plannerRepository, personService),
     ai: aiService,
   };
 
